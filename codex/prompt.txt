@@ -1,0 +1,479 @@
+# Educational C++ UMAT — Thermo-elasto-viscoplastic composite homogenization
+
+## 1. Objective
+
+Implement a simple, readable, independently testable C++ constitutive material model and Abaqus-compatible UMAT based on the supplied reconciled thermo-elasto-viscoplastic homogenization methodology.
+
+The formulation combines the thermal expansion and thermodynamic internal-variable methodology of Lahellec, Masson and Suquet with the nonlinear variational linear comparison methodology of Ponte Castañeda and Spadea.
+
+The primary purpose of this implementation is educational and exploratory engineering material modeling.
+
+The intended reader is reasonably familiar with C++, continuum mechanics and conventional finite element material routines, but is not necessarily familiar with this particular homogenization methodology.
+
+A reader should be able to work through the mathematical reference and understand how each significant equation is implemented in the source code.
+
+Prioritize, in order:
+
+1. Mathematical correctness.
+2. Readability and clarity.
+3. Simplicity.
+4. Numerical robustness.
+5. Ease of verification.
+6. Computational performance.
+
+Do not sacrifice correctness for simplicity, but avoid unnecessary software complexity.
+
+## 2. Authoritative reference material
+
+Use the supplied:
+
+- Thermoviscoplastic-Mathematical-Reference.pdf
+- Thermoviscoplastic-Implementation-Specification.md
+- Thermoviscoplastic-Verification.zip
+- Thermoviscoplastic-Reconciliation.pdf
+
+The reconciled mathematical reference and implementation specification are authoritative.
+
+The verification package provides independent numerical reference implementations and expected results.
+
+Do not replace the reconciled formulation with a literal continuation of the original published relaxation branch equations.
+
+Do not attempt to improve, enrich or otherwise modify the mathematical model during this assignment.
+
+If an ambiguity or mathematical inconsistency is discovered, document it explicitly rather than silently choosing a different formulation.
+
+## 3. Constitutive scope
+
+Implement the corrected 21-coordinate comparison model with:
+
+- Three-dimensional infinitesimal strain.
+- Two isotropic constituent phases.
+- Statistically isotropic spherical-particle microstructure.
+- Compressible phase elasticity.
+- Isochoric Norton-type viscoplastic flow.
+- Independent phase flow parameters.
+- Phase-dependent thermal expansion.
+- Prescribed spatially uniform material-point temperature.
+- Constant constituent properties.
+- General nonproportional thermomechanical loading.
+- Either phase optionally elastic.
+- The canonical fixed-coordinate history representation.
+
+Support the exact homogeneous limits at zero and unit inclusion volume fraction.
+
+Do not implement finite deformation, plane stress, damage, debonding, temperature-dependent constituent properties, fully coupled thermal transport or enriched homogenization theories.
+
+## 4. Programming style
+
+Use straightforward modern C++, preferably C++17.
+
+This is an educational reference implementation, not a general-purpose constitutive modeling framework.
+
+Prefer:
+
+- Simple structures for material parameters, material state and constitutive results.
+- Plain functions with clearly defined responsibilities.
+- Descriptive variable and function names.
+- Explicit mathematical expressions and understandable loops.
+- Fixed-size arrays where appropriate.
+- Standard library facilities.
+- A small, readable dense linear solver with partial pivoting, or an equally transparent established linear algebra implementation.
+
+Avoid:
+
+- Elaborate class hierarchies.
+- Factory patterns.
+- Generic constitutive modeling frameworks.
+- Extensive template metaprogramming.
+- Unnecessary abstraction layers.
+- Premature optimization.
+- Hidden mutable global state.
+- Unnecessary dependencies.
+- Code generation that obscures the mathematical formulation.
+- GPU acceleration or parallelization within a material point.
+
+Keep the implementation naturally thread-safe.
+
+Do not introduce a software dependency on Nautilus or any particular finite element solver.
+
+## 5. Source code organization
+
+Use a small number of source files, approximately:
+
+```text
+homogenization/
+    README.md
+    CMakeLists.txt
+    include/
+        homogenization.hpp
+    src/
+        homogenization.cpp
+        umat.cpp
+    examples/
+        material_point.cpp
+        single_element.inp
+    tests/
+        test_homogenization.cpp
+    reference/
+        ...
+```
+
+This organization is illustrative rather than mandatory.
+
+The constitutive calculations must be independent of the UMAT interface.
+
+The material-point implementation should be directly callable from an ordinary C++ program without Abaqus or any other finite element software.
+
+Keep the UMAT adapter thin. Its responsibilities should be limited primarily to converting the host inputs and outputs to the constitutive model's native conventions.
+
+## 6. Educational comments and documentation
+
+Give particular attention to source-code comments.
+
+Comments should explain:
+
+- What a calculation represents physically.
+- Why the calculation is necessary.
+- Which mathematical equation is being implemented.
+- Which quantities are known and which are being solved for.
+- The meaning and units of important variables.
+- Why a particular limiting case requires special treatment.
+- How the internal variables retain material history.
+- How thermal mismatch generates microscopic stresses.
+- Why phase-average stress alone is insufficient to calculate the comparison viscosity.
+- How the consistent tangent is obtained.
+
+Reference the corresponding equation numbers in the reconciled implementation specification wherever practical.
+
+At the beginning of each major function, explain its purpose, inputs, outputs and mathematical role.
+
+For example, a comment should explain that the phase RMS equivalent stress includes microscopic stress fluctuations and therefore can be nonzero even when the phase-average deviatoric stress vanishes.
+
+Avoid comments that merely restate the syntax of the following line.
+
+Use meaningful names such as:
+
+```cpp
+matrixBulkModulus
+inclusionVolumeFraction
+matrixMeanViscoplasticStrain
+thermalMismatchMemory
+phaseRmsEquivalentStress
+comparisonMobility
+```
+
+Short mathematical symbols are acceptable locally when their correspondence to the reference equations is clearly documented.
+
+A reader should not need to reverse-engineer array offsets, tensor conventions or numerical constants.
+
+## 7. Material parameters and internal state
+
+Define clearly documented material parameter structures.
+
+Include the constituent:
+
+- Bulk modulus.
+- Shear modulus.
+- Coefficient of thermal expansion.
+- Norton reference stress.
+- Reference viscoplastic strain rate.
+- Norton exponent.
+- Elastic or flowing phase designation.
+
+Also include the inclusion volume fraction and reference temperature.
+
+Use a consistent system of units without embedding unnecessary unit conversions in the constitutive mathematics.
+
+Implement the canonical internal-variable ordering:
+
+| Coordinates | Physical meaning |
+|---|---|
+| 0–4 | Matrix mean viscoplastic deviator |
+| 5 | Matrix hydrostatic and thermal mismatch memory |
+| 6–10 | First matrix deviatoric fluctuation memory |
+| 11–15 | Second matrix deviatoric fluctuation memory |
+| 16–20 | Inclusion mean viscoplastic deviator |
+
+Use the exact tensor basis and ordering defined in the reconciled specification.
+
+Explain why the hydrostatic memory coordinate must be retained even when its contribution to macroscopic stress vanishes.
+
+Use named state accessors or clearly defined indices rather than unexplained numeric offsets.
+
+Distinguish the 21 constitutive history coordinates from optional diagnostic accumulators.
+
+## 8. Constitutive calculations
+
+Implement the mathematical operations in a sequence that closely follows the reference specification.
+
+Use separate, understandable functions for:
+
+1. Thermal and mechanical strain decomposition.
+2. Phase strain localization.
+3. Phase-average stress calculation.
+4. Phase stress variance and RMS equivalent stress calculation.
+5. Nonlinear comparison mobility calculation.
+6. Internal-variable evolution.
+7. Macroscopic stress calculation.
+8. Elastic stored energy.
+9. Intrinsic viscoplastic dissipation.
+
+Implement the reconciled direct fixed-coordinate formulation.
+
+Do not use a time-dependent Prony-series decomposition or frozen branch-stress continuation.
+
+Provide a clearly readable implementation of the scalar phase stress moments. Full tensor covariance reconstruction may be implemented as an optional diagnostic, but it should not complicate the main constitutive update.
+
+Explain the distinction between quantities that are exact within the comparison model and approximate predictions of the physical particulate composite.
+
+## 9. Numerical integration
+
+Use backward Euler as the baseline time integration method.
+
+For the internal-variable vector z, solve:
+
+```text
+R(z) = z - z_old - dt * F(strain, temperature, z) = 0
+```
+
+Implement Newton iteration using the analytical Jacobian specified in the mathematical reference.
+
+Keep the implementation of the nonlinear solve easy to follow.
+
+Clearly explain:
+
+- The initial guess.
+- Residual evaluation.
+- Jacobian construction.
+- The Newton correction.
+- Convergence criteria.
+- Damping or backtracking.
+- Failure handling.
+
+Use only the active internal variables in the nonlinear system:
+
+- 21 for two flowing phases.
+- 16 for a flowing matrix with elastic inclusions.
+- 5 for flowing inclusions with an elastic matrix.
+- 0 for two elastic phases.
+
+Handle zero equivalent stress, initially zero comparison mobility, elastic phases, equal phase moduli and vanishing phase fractions correctly.
+
+The committed state must remain unchanged when a material-point update fails.
+
+For educational clarity, make the single backward-Euler increment the fundamental constitutive operation.
+
+Provide a straightforward automatic substepping driver separately if it can be implemented without obscuring the main algorithm.
+
+If substepping is implemented, propagate the consistent sensitivities through the entire accepted substep sequence. Do not return only the tangent of the final substep.
+
+For the simplest initial UMAT, requesting a host increment cutback on local integration failure is acceptable. Clearly document whether automatic internal substepping is enabled.
+
+## 10. Consistent constitutive tangent
+
+Implement the consistent algorithmic derivative of macroscopic stress with respect to:
+
+- The six independent macroscopic strain components.
+- Temperature.
+
+Use the analytical derivatives from the reconciled specification.
+
+Explain the implicit differentiation of the internal-variable residual and how the converged Newton Jacobian can be reused to obtain the constitutive tangent.
+
+Keep finite-difference tangents as independent verification tools rather than the normal constitutive update method.
+
+Distinguish:
+
+- The instantaneous elastic tangent.
+- The consistent single-increment algorithmic tangent.
+- The consistent composed tangent when substepping is used.
+
+Do not artificially symmetrize a tangent that is mathematically nonsymmetric.
+
+## 11. Energy and dissipation
+
+Implement the corrected energy and dissipation relationships.
+
+Distinguish:
+
+- Elastic stored energy.
+- Intrinsic viscoplastic dissipation.
+- Integrated intrinsic dissipated energy.
+- Numerical dissipation associated with backward-Euler integration.
+- Optional caloric free energy.
+
+The numerical energy remainder must not be reported as physical viscoplastic dissipation.
+
+The initial UMAT does not need to provide a fully coupled thermal energy formulation.
+
+Explain the role and limitations of these quantities in the source code and documentation.
+
+## 12. Abaqus-compatible UMAT
+
+Provide a conventional three-dimensional small-strain Abaqus/Standard-compatible UMAT interface.
+
+Use the standard host calling conventions and carefully document any C++/Fortran interoperability requirements.
+
+Prefer a direct C++ interface if supported by the target build environment. If a thin Fortran wrapper is necessary for reliable interoperability, provide it separately without moving any constitutive mathematics into the wrapper.
+
+Implement and document:
+
+- PROPS ordering.
+- STATEV ordering.
+- STRESS.
+- STRAN and DSTRAN.
+- TEMP and DTEMP.
+- DTIME.
+- DDSDDE.
+- DDSDDT.
+- Appropriate energy outputs.
+- PNEWDT or equivalent failure/cutback behavior.
+
+Pay particular attention to:
+
+- Engineering versus tensorial shear strain.
+- Mandel-to-host tensor transformations.
+- Correct stress and strain work conjugacy.
+- Start-of-increment state handling.
+- Zero strain increments with positive elapsed time.
+- Temperature units.
+- Repeated calls from the same committed state.
+- Host initialization and Jacobian-only calls.
+
+The UMAT must handle the constituent thermal expansion internally.
+
+Do not require a separate Abaqus *EXPANSION definition.
+
+Do not claim compatibility with finite-deformation UMAT usage or unsupported element types.
+
+If an Abaqus installation is unavailable, compile and exercise the constitutive kernel and interface through an independent test harness. Explicitly distinguish verified interface behavior from untested Abaqus integration.
+
+## 13. Verification
+
+Use the supplied numerical verification package as an independent oracle.
+
+Do not simply translate the Python implementation line by line and then treat agreement as independent verification.
+
+Develop a small automated C++ verification suite covering:
+
+- Purely elastic behavior.
+- Homogeneous Norton viscoplasticity.
+- Identical phase properties.
+- Zero and unit inclusion volume fractions.
+- Linear viscoelasticity.
+- Isothermal nonlinear viscoplasticity.
+- Free thermal expansion.
+- Constrained thermal expansion.
+- Equal phase thermal expansion coefficients.
+- Equal phase bulk moduli with different expansion coefficients.
+- Elastic inclusions.
+- Both phases flowing.
+- Stress relaxation.
+- Nonproportional mechanical loading.
+- Combined thermomechanical loading.
+- Thermal reversal.
+- Restart consistency.
+- Failed-update state rollback.
+
+Compare against reference values for:
+
+- Macroscopic stress.
+- All 21 state variables.
+- Phase-average stresses.
+- Phase RMS equivalent stresses.
+- Elastic stored energy.
+- Intrinsic dissipation.
+- Consistent constitutive tangents.
+
+Verify the six strain derivatives and the temperature derivative independently using centered finite differences.
+
+Perform time-step refinement studies on representative smooth histories.
+
+Preserve the known physical counterexamples from the falsification and reconciliation efforts. These should reproduce the known limitations of the comparison model rather than be artificially corrected.
+
+## 14. Educational examples
+
+Provide a simple standalone material-point driver demonstrating how to use the constitutive model.
+
+The driver should be easy to modify without understanding the test infrastructure.
+
+Include examples of:
+
+1. Uniaxial strain ramp followed by stress relaxation.
+2. Prescribed free or constrained thermal loading, with the appropriate strain/stress control.
+3. Heating, holding and cooling.
+4. Combined mechanical and thermal loading.
+
+Use clearly documented, illustrative material properties.
+
+Write results to straightforward CSV files containing time, strain, temperature, macroscopic stress, representative phase stresses and dissipation.
+
+Provide example plots and a brief explanation of the physical behavior.
+
+Also provide a minimal Abaqus single-element input example illustrating:
+
+- Material parameter definition.
+- Required state-variable allocation.
+- Prescribed temperature history.
+- Mechanical boundary conditions.
+- Relevant output requests.
+
+Document how to compile and run the standalone material-point example without Abaqus.
+
+## 15. README and explanatory guide
+
+Provide a concise but thorough README containing:
+
+- A plain-language explanation of the homogenization model.
+- The physical assumptions.
+- The meaning of the internal variables.
+- A description of the source files.
+- A step-by-step walkthrough of one constitutive increment.
+- A description of the Newton system and consistent tangent.
+- Build and execution instructions.
+- Material parameter definitions.
+- Units and tensor conventions.
+- Instructions for compiling and using the UMAT.
+- Known physical and numerical limitations.
+
+The walkthrough should follow the actual code and mathematical equation numbering.
+
+A reasonably experienced C++ programmer should be able to read the README, open the constitutive source file and understand how the model works.
+
+## 16. Deliverables and acceptance criteria
+
+Deliver:
+
+1. Complete, readable and commented C++ source code.
+2. Abaqus-compatible UMAT adapter.
+3. Standalone material-point example.
+4. Minimal build system.
+5. Automated verification tests.
+6. Example loading histories and numerical results.
+7. Example Abaqus input file.
+8. README and explanatory documentation.
+9. Verification report identifying executed tests, discrepancies and unresolved issues.
+
+The implementation is accepted as an educational reference when:
+
+- It compiles successfully.
+- The standalone examples execute successfully.
+- It reproduces the authoritative reference results within justified numerical tolerances.
+- The analytical tangents agree with independent numerical derivatives.
+- The internal state is handled correctly through loading, restart and rejected updates.
+- The code is understandable without excessive abstraction.
+- The physical limitations of the comparison methodology remain clearly documented.
+
+Do not claim production engineering qualification solely from successful mathematical verification.
+
+## 17. Final review
+
+Before completing the assignment, review the code specifically from the perspective of a person learning how homogenization-based constitutive material models are implemented.
+
+Identify and simplify unnecessary abstractions, confusing variable names, unexplained constants and excessively complicated numerical code.
+
+Check that comments explain the mathematics and physical reasoning rather than merely describing programming operations.
+
+Report any significant implementation decisions that were not explicitly determined by the supplied mathematical specification.
+
+The desired result is a small, transparent and mathematically faithful C++ material model that can serve as a learning resource and as a foundation for future engineering material-model development.
