@@ -50,9 +50,9 @@ def spherical_reference(temp):
     raise RuntimeError("Isotropic reference did not converge")
 
 
-def tension(grains, temp, axes):
+def tension(grains, temp, axes, order=12):
     """Return E3 in GPa and axial stress spreads in MPa for a 100 MPa test."""
-    p = properties(grains, axes=axes)
+    p = properties(grains, axes=axes, order=order)
     tangent = call(p, np.zeros(6), temp)[1]
     strain = np.linalg.solve(tangent, LOAD)
     stress, _, _, _, means, raw = call(p, strain, temp)

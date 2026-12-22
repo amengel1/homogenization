@@ -1,4 +1,5 @@
 #include "hcp.hpp"
+#include <future>
 #include <iostream>
 #include <iomanip>
 using namespace hcp;
@@ -73,6 +74,27 @@ void laminate() {
     check("thin finite ellipsoid vs exact laminate",last,4.e-5);
 }
 
+void perturbPhase(const Medium& m,int phase,const V6& s) {
+    M6 Y=Sensitivity(m).momentSource(s);
+    // Test all independent entries of Eq. (41), holding s fixed.
+    // For i != j, perturb both mirrored entries by half the scalar step.
+    M6 prediction=m.phases[phase].B*Y*m.phases[phase].B.transpose();
+    M6 fd;
+    double h=2.e-10;
+    for(int i=0;i<6;++i) for(int j=i;j<6;++j) {
+        M6 perturb=M6::Zero();
+        perturb(i,j)+=h/2;
+        perturb(j,i)+=h/2;
+        auto plus=m.phases, minus=m.phases;
+        plus[phase].S+=perturb;
+        minus[phase].S-=perturb;
+        M6 difference=homogenize(plus,m.directions).S-homogenize(minus,m.directions).S;
+        fd(i,j)=fd(j,i)=s.dot(difference*s)/(2*h*m.phases[phase].c);
+    }
+    check("Eq. 41 vs full SC centered differences, 21 entries",
+          (fd-prediction).norm()/prediction.norm(),3.e-8);
+}
+
 void generalShape() {
     M3 U=Eigen::AngleAxisd(0.73,V3(1,2,3).normalized()).toRotationMatrix();
     V3 a(2,1,.5);
@@ -108,26 +130,44 @@ void generalShape() {
     check("strain average",(strain-m.S*s).norm()/(m.S*s).norm(),2.e-12);
     check("energy identity including fluctuations",std::abs(power/s.dot(m.S*s)-1),3.e-12);
 
-    // Test all independent entries of Eq. (41), holding s fixed.
-    // For i != j, perturb both mirrored entries by half the scalar step.
-    M6 prediction=m.phases[0].B*Y*m.phases[0].B.transpose();
-    M6 fd;
-    double h=2.e-10;
-    for(int i=0;i<6;++i) for(int j=i;j<6;++j) {
-        M6 perturb=M6::Zero();
-        perturb(i,j)+=h/2;
-        perturb(j,i)+=h/2;
-        auto plus=m.phases, minus=m.phases;
-        plus[0].S+=perturb;
-        minus[0].S-=perturb;
-        M6 difference=homogenize(plus,m.directions).S-homogenize(minus,m.directions).S;
-        fd(i,j)=fd(j,i)=s.dot(difference*s)/(2*h*m.phases[0].c);
+    perturbPhase(m,0,s);
+    // Additional independent perturbations exercise distinct weights and shapes.
+    perturbPhase(homogenize(specimen(),ellipsoid(V3::Ones(),U,12)),1,s);
+    perturbPhase(homogenize(specimen(),ellipsoid(V3(2,1,0),U,12)),2,s);
+}
+
+void preparedTrials() {
+    V6 e;
+    e << .001,-.0001,-.0002,.0012,.0004,-.0005;
+    for (int mode : {0,1,2}) {
+        double card[] = {1,12,double(mode), 1,1,.2, 1,2,-1,3,
+                         5,1,0,0,0, 3,1,0,1,0, 2,1,1,0,0};
+        int count=std::size(card);
+        Prepared cold(card,count,298), hot(card,count,773);
+        const auto a=update(card,count,stateSize(card,count),298,e);
+        const auto b=update(card,count,stateSize(card,count),773,-e);
+        card[0]=2;
+        Prepared zr(card,count,298);
+        const auto c=update(card,count,stateSize(card,count),298,e);
+        auto exercise = [&]() {
+            auto same=[](const Response& x,const Response& y) {
+                require(x.stress==y.stress && x.tangent==y.tangent && x.energy==y.energy &&
+                        x.dStressdT==y.dStressdT && x.state==y.state,"Prepared response changed");
+            };
+            same(cold.apply(e),a);
+            same(zr.apply(e),c);
+            same(hot.apply(-e),b);
+            same(cold.apply(e),a);
+        };
+        auto worker=std::async(std::launch::async,exercise);
+        exercise();
+        worker.get();
     }
-    check("Eq. 41 vs full SC centered differences, 21 entries",
-          (fd-prediction).norm()/prediction.norm(),3.e-8);
+    std::cout << "PASS prepared vs direct across cards, temperatures and threads\n";
 }
 
 int main() {
+    preparedTrials();
     sphere();
     laminate();
     generalShape();

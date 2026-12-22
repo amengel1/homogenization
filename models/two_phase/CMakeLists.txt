@@ -27,6 +27,7 @@ if(BUILD_FORTRAN_UMAT)
 endif()
 
 if(BUILD_TESTING)
+    configure_file(tests/v1.restart v1.restart COPYONLY)
     add_executable(test_homogenization tests/test_homogenization.cpp)
     target_link_libraries(test_homogenization PRIVATE homogenization_umat_bridge)
     add_test(NAME material_and_umat_bridge COMMAND test_homogenization)
