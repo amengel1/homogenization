@@ -1,6 +1,3 @@
-cmake_minimum_required(VERSION 3.16)
-project(thermoviscoplastic_homogenization LANGUAGES CXX)
-
 add_library(homogenization STATIC src/homogenization.cpp)
 target_include_directories(homogenization PUBLIC include)
 target_compile_features(homogenization PUBLIC cxx_std_17)
@@ -12,6 +9,7 @@ set_target_properties(homogenization_umat_bridge PROPERTIES CXX_EXTENSIONS OFF P
 
 add_executable(material_point examples/material_point.cpp)
 target_link_libraries(material_point PRIVATE homogenization)
+set_target_properties(material_point PROPERTIES RUNTIME_OUTPUT_DIRECTORY "${CMAKE_BINARY_DIR}")
 
 option(BUILD_FORTRAN_UMAT "Build the native Fortran UMAT wrapper if a compiler is available" ON)
 if(BUILD_FORTRAN_UMAT)
@@ -19,13 +17,15 @@ if(BUILD_FORTRAN_UMAT)
     check_language(Fortran)
     if(CMAKE_Fortran_COMPILER)
         enable_language(Fortran)
+        # A standalone GNU Fortran image, always separate from the HCP entry.
+        add_library(two_phase_umat SHARED src/umat.f)
+        target_link_libraries(two_phase_umat PRIVATE homogenization_umat_bridge)
         add_library(homogenization_umat STATIC src/umat.f)
         target_link_libraries(homogenization_umat PUBLIC homogenization_umat_bridge)
         set_target_properties(homogenization_umat PROPERTIES POSITION_INDEPENDENT_CODE ON)
     endif()
 endif()
 
-include(CTest)
 if(BUILD_TESTING)
     add_executable(test_homogenization tests/test_homogenization.cpp)
     target_link_libraries(test_homogenization PRIVATE homogenization_umat_bridge)
