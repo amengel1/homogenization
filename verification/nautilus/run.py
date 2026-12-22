@@ -50,6 +50,13 @@ assembly_threads = {threads}
              "--user-sha256", digest(image), "--trust-user-library",
              "--output-directory", run], log, rejected=rejected)
     seconds = perf_counter()-start
+    if rejected and name == "invalid":
+        failure = json.loads((run/"receipt.json").read_text())
+        assert failure["status"] == "incomplete"
+        assert failure["cutbacks"] == failure["retries"] == failure["accepted_increments"] == 0
+        assert "PNEWDT must be finite and positive" in failure["diagnostic"]
+        assert "Kelvin temperature outside complete table" in log.read_text()
+        return dict(expected_runtime_rejection=failure["diagnostic"], retries=0)
     if rejected:
         reason = log.read_text().splitlines()[0].split("cube.inp:")[-1]
         assert "keyword requires explicit NAME" in reason
@@ -266,6 +273,12 @@ if __name__ == "__main__":
     full = properties(grains)
     point_case(out, full)
     report["original"] = solve(out, "original", examples/"cube.inp", thermal=False, rejected=True)
+    # The deck change must be purely syntactic.
+    cube = (examples/"cube.inp").read_text()
+    named = (here/"tension.inp").read_text()
+    assert named == cube.replace("*Step,", "*Step, name=TENSION,")
+    (out/"invalid.inp").write_text(named.replace("ALLN, 298.", "ALLN, 999."))
+    report["invalid"] = solve(out, "invalid", out/"invalid.inp", thermal=False, rejected=True)
     report["tension"] = solve(out, "tension", here/"tension.inp", thermal=False)
     for mode in (1, 0, 2):
         card = properties(grains, mode=mode)
@@ -273,8 +286,10 @@ if __name__ == "__main__":
         for threads in ((1, 2) if mode==1 else (1,)):
             name = f"mode{mode}-threads{threads}"
             report[name] = solve(out, name, deck, threads=threads)
-    report["two"] = solve(out, "two", here/"displacement-cube-dyadic.inp", material="two")
-    report["two"].update(two_phase.compare("displacement", out/"two", out/"reference"))
+    for mode in ("displacement", "force"):
+        name = "two-"+mode
+        report[name] = solve(out, name, here/f"{mode}-cube-dyadic.inp", material="two")
+        report[name].update(two_phase.compare(mode, out/name, out/"reference"))
     report["limits"] = limits
     report["point"] = check_point(out/"point", full)
     report["tension"].update(check_fe(out/"tension", full, True))

@@ -82,10 +82,11 @@ public:
     Prepared(const Prepared&) = delete;
     Prepared& operator=(const Prepared&) = delete;
     Response apply(const V6& engineering) const;
+    std::size_t storageBytes() const;  // owned object and vector capacities
 private:
     const int width, mode;
-    const Medium m;
-    const Sensitivity derivative;
+    Medium m;
+    Sensitivity derivative;
     const M6 slope;
 };
 

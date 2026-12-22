@@ -171,6 +171,7 @@ Rule ellipsoid(V3 axes, const M3& frame, int n) {
     auto elevation = angleRule(n,a(2));
     auto azimuth = angleRule(n,a(1));
     Rule rule;
+    rule.reserve(4*elevation.size()*azimuth.size());
     double sum=0;
     // Cover the upper hemisphere. The integrand is even under xi -> -xi.
     for (auto t:elevation) for (auto p:azimuth) {
@@ -242,6 +243,7 @@ Medium homogenize(std::vector<Phase> phases, Rule directions) {
 // See the guide for the derivation. The two operations below are each
 // self-adjoint, so switching their order gives the adjoint calculation.
 Sensitivity::Sensitivity(const Medium& medium) : m(medium) {
+    deltaQ.reserve(m.directions.size());
     for (const auto& d:m.directions)
         deltaQ.push_back(kernel(m.L,d.xi)-m.Q);
 }
@@ -287,7 +289,19 @@ M6 Sensitivity::momentSource(const V6& sigmaBar) const {
 
 Prepared::Prepared(const double* props, int count, double K)
     : width(stateSize(props,count)), mode(static_cast<int>(props[2])),
-      m(prepare(props,count,K)), derivative(m), slope(derivative.complianceSlope()) {}
+      m(prepare(props,count,K)), derivative(m), slope(derivative.complianceSlope()) {
+    // Once the temperature slope is known, only Eq. (41) needs angular data.
+    if (mode!=1) {
+        Rule().swap(m.directions);
+        std::vector<M6>().swap(derivative.deltaQ);
+    }
+    if (mode==2) std::vector<Phase>().swap(m.phases);
+}
+
+std::size_t Prepared::storageBytes() const {
+    return sizeof(*this) + m.phases.capacity()*sizeof(Phase)
+         + m.directions.capacity()*sizeof(Direction) + derivative.deltaQ.capacity()*sizeof(M6);
+}
 
 Response Prepared::apply(const V6& engineering) const {
     require(engineering.allFinite(), "Nonfinite strain");
@@ -309,7 +323,7 @@ Response Prepared::apply(const V6& engineering) const {
     if (!sigmaBar.allFinite() || !std::isfinite(result.energy))
         throw std::overflow_error("Elastic load exceeds binary64 range");
     if (mode==1) Y=derivative.momentSource(sigmaBar);
-    if (mode!=2) for (const auto& r:m.phases) {
+    for (const auto& r:m.phases) {
         V6 mean=D*r.B*sigmaBar;                         // Eq. (38)
         for (int i=0; i<6; ++i) result.state.push_back(mean(i));
         if (mode==1) {
@@ -318,9 +332,10 @@ Response Prepared::apply(const V6& engineering) const {
                 for (int j=i; j<6; ++j) result.state.push_back(second(i,j));
         }
     }
-    if (!(result.stress.allFinite() && result.tangent.allFinite() &&
-            result.dStressdT.allFinite() && std::isfinite(result.energy) &&
-            std::all_of(result.state.begin(),result.state.end(),[](double x){return std::isfinite(x);})))
+    bool finiteState=std::all_of(result.state.begin(),result.state.end(),
+                                 [](double x){return std::isfinite(x);});
+    if (!result.stress.allFinite() || !result.tangent.allFinite() ||
+        !result.dStressdT.allFinite() || !finiteState)
         throw std::overflow_error("Nonfinite elastic response");
     return result;
 }

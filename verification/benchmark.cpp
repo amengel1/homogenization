@@ -66,6 +66,8 @@ int main() {
                     return K;
                 });
                 Prepared cold(p.data(),p.size(),298), hot(p.data(),p.size(),773);
+                if (!alternating)
+                    std::cerr << n << ',' << z << ',' << mode << ',' << cold.storageBytes() << '\n';
                 measure(n,z,mode,width,"reuse",alternating,[&](double K) {
                     return (K==298 ? cold : hot).apply(strain).energy;
                 });

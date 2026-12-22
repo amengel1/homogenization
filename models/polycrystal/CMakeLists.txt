@@ -20,10 +20,11 @@ if(BUILD_TESTING)
     target_link_libraries(hcp_verify PRIVATE hcp_point Threads::Threads)
     add_test(NAME hcp_equations COMMAND hcp_verify)
     function(hcp_test name script)
+        get_filename_component(test_path "${CMAKE_CURRENT_SOURCE_DIR}/tests/${script}.py" ABSOLUTE)
         add_test(NAME ${name} COMMAND ${CMAKE_COMMAND} -E env
             "HCP_LIBRARY=$<TARGET_FILE:hcp>" "PYTHONPATH=${CMAKE_CURRENT_SOURCE_DIR}/examples"
             PYTHONDONTWRITEBYTECODE=1 OPENBLAS_NUM_THREADS=1 OMP_NUM_THREADS=1
-            "${Python3_EXECUTABLE}" "${CMAKE_CURRENT_SOURCE_DIR}/tests/${script}.py" ${ARGN})
+            "${Python3_EXECUTABLE}" "${test_path}" ${ARGN})
     endfunction()
     hcp_test(hcp_abi check_umat)
     hcp_test(tensor_round_trips ../../../verification/conventions)

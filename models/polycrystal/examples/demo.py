@@ -35,7 +35,8 @@ def experiment(grains, out):
             np.testing.assert_allclose(s,target,atol=1e-10)
             np.testing.assert_allclose(w@means,target,atol=1e-9)
             cov = second-means[:,:,None]*means[:,None,:]
-            assert np.linalg.eigvalsh(cov).min()>-1e-8
+            if np.linalg.eigvalsh(cov).min() < -1.e-12 * (s@s):
+                raise ValueError("Indefinite stress covariance")
             between = (means-s).T@(w[:,None]*(means-s))
             within = np.einsum("r,rij->ij",w,cov)
             total = np.einsum("r,rij->ij",w,second)-np.outer(s,s)

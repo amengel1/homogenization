@@ -23,6 +23,8 @@ def uniform_axes(n):
     Rotation about c is immaterial for hexagonal elasticity. This grid
     alone would be insufficient for a general slip law.
     """
+    if n < 1:
+        raise ValueError("Use a positive Gauss order")
     z, weights = np.polynomial.legendre.leggauss(n)
     rows = []
     for x, w in zip(z, weights):
@@ -120,6 +122,8 @@ def call(props, strain, temperature, *, start=None, initial_K=None, nstate=None,
         return ct.byref(ct.c_int32(x))
 
     props = np.ascontiguousarray(props, dtype=float).reshape(-1)
+    if len(jstep) != 4:
+        raise ValueError("JSTEP requires four integers")
     if nstate is None:
         nstate = state_size(props)
     if initial_K is None:
@@ -156,7 +160,8 @@ def call(props, strain, temperature, *, start=None, initial_K=None, nstate=None,
             if i != 2:
                 np.testing.assert_array_equal(x, old)
         return tangent
-    np.testing.assert_array_equal(np.concatenate((spd, scd, rpl, drplde, drpldt)), 0.)
+    if np.any(np.concatenate((spd, scd, rpl, drplde, drpldt)) != 0.):
+        raise ValueError("Nonzero dissipation or heat channel")
     if props[2] == 2:
         return stress, tangent, dsdT, energy[0], None, None
     data = state.reshape(-1, 6+21*int(props[2]))

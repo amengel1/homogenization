@@ -3,6 +3,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
 #include <fstream>
 #include <iostream>
 #include <iterator>
@@ -471,7 +472,7 @@ void testRestartAndSubstepping()
         old = trial.candidate;
     }
     // The original executable wrote this record before the directory move.
-    std::ifstream legacy("v1.restart");
+    std::ifstream legacy(std::filesystem::path(__FILE__).parent_path() / "v1.restart");
     Record imported;
     require(material.readRestart(legacy, imported), "read pre-move record");
     auto original = old;

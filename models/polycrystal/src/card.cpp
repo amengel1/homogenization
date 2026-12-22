@@ -39,6 +39,7 @@ Medium prepare(const double* p, int count, double K) {
     }
     require(std::isfinite(total),"Invalid sum of weights");
     std::vector<Phase> phases;
+    phases.reserve(N);
     for (int r=0; r<N; ++r) {
         const double* record = p+10+5*r;
         require(record[0]/total>0, "Orientation fraction underflow");
