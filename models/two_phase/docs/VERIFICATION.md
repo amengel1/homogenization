@@ -1,10 +1,31 @@
-# Verification report
+# Two-phase verification
+
+## HCP1A relocation check
+
+The pre-move tree and the consolidated Release build passed the C++ and GNU Fortran suites. The four generated histories matched the tracked CSVs byte for byte. The test reads the [pre-move checkpoint](../tests/v1.restart) after reference steps 1 and 2 and continues through steps 3 and 4. A separate same-compiler comparison of all continued stresses and serialized records was byte-identical. C++ still uses 21 history entries. The adapter adds the two original energy accumulators.
+
+The full reconciled archive replay, including both previously skipped symbolic calculations, passed on Mandrake. The regenerated fixture matched byte for byte. From the repository root with NumPy, SciPy, Matplotlib and SymPy installed, run
+
+```sh
+scratch=$(mktemp -d)
+unzip -q research/two_phase/step3/Thermoviscoplastic-Verification.zip -d "$scratch"
+a="$scratch/Thermoviscoplastic-Verification"
+(cd "$a" && sha256sum -c SHA256SUMS && python3 run_checks.py --replay --out "$scratch/checks.json")
+python3 models/two_phase/tests/make_reference_fixtures.py "$a" "$scratch/regenerated.hpp"
+cmp "$scratch/regenerated.hpp" models/two_phase/tests/reference_fixtures.hpp
+```
+
+The [installed Nautilus workflow](../../../verification/nautilus/README.md) repeated the displacement-controlled 300–360–300 K case with the relocated sources. All 160 increments completed without cutback. Across eight points, maximum stress error was 4.27e-14 MPa or less and maximum history error was below 6.6e-20. The force-controlled replay also completed 160 increments without cutback. Its maximum errors were 9.01e-10 MPa in stress and 2.26e-10 N in reaction.
+
+## Original verification record
+
+The original report follows with updated links. The tool availability, solver revision and limitations in that record describe the original testing environment.
 
 The C++17 material point reproduced the archived 21-coordinate comparison solution on the tested histories. Both CTest targets passed in a Release build with GNU C++ and GNU Fortran 15.2.0 and CMake 4.2.3. The first target exercises the material point and the C++ Abaqus bridge. The second calls the actual Fortran UMAT entry point. The four standalone loading histories completed with 201 output rows each, including the initial point.
 
 ## Reference comparisons
 
-The supplied [verification archive](Thermoviscoplastic-Verification.zip) provides the inputs and expected results. The C++ tests read a compiled fixture extracted from those data. On the four-step MPa–second–kelvin path, phase mean stresses and covariance were also obtained from the independent 45-rank sequential laminate, with the endpoint phase mobilities from the archived compact solution. The mixed-control fixture uses the independent complementary-energy solver. Regenerate the fixtures with `tests/make_reference_fixtures.py` and the unpacked archive. The regenerated fixture matched the checked-in version byte for byte in the verification environment.
+The supplied [verification archive](../../../research/two_phase/step3/Thermoviscoplastic-Verification.zip) provides the inputs and expected results. The C++ tests read a compiled fixture extracted from those data. On the four-step MPa–second–kelvin path, phase mean stresses and covariance were also obtained from the independent 45-rank sequential laminate, with the endpoint phase mobilities from the archived compact solution. The mixed-control fixture uses the independent complementary-energy solver. Regenerate the fixtures with `tests/make_reference_fixtures.py` and the unpacked archive. The regenerated fixture matched the checked-in version byte for byte in the verification environment.
 
 | Four-step observable | Maximum absolute component error | Test bound |
 |---|---:|---:|
@@ -57,7 +78,7 @@ The smooth nonproportional path was sampled on progressively refined BE grids an
 - In the interacting-sphere calculation at center spacing 2.2 radii, the independently evaluated neighbor field produces 19.14 MPa RMS equivalent stress inside the target sphere. The hydrostatically loaded comparison inclusion has zero deviatoric RMS stress.
 - In the nonlinear shear reversal, the C++ fixed-coordinate pressure second moment converges to the positive oracle value of $1.3388\times10^{-6}$ in the reference's squared stress units. The replayed historical frozen-branch continuation gives $-1.2031\times10^{-5}$. The constitutive implementation uses the corrected strain coordinates throughout.
 
-These comparisons preserve the documented limitations of the phase-RMS closure and comparison geometry. The [reconciliation](Thermoviscoplastic-Reconciliation.pdf) gives the physical history and resolved-field evidence.
+These comparisons preserve the documented limitations of the phase-RMS closure and comparison geometry. The [reconciliation](../../../research/two_phase/step3/Thermoviscoplastic-Reconciliation.pdf) gives the physical history and resolved-field evidence.
 
 ## Archive replay and runtime checks
 

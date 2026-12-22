@@ -26,10 +26,10 @@ Both CTest targets passed. The C++ model reproduced the four-step reference path
 
 Abaqus was unavailable, so the single-element deck remains untested in Abaqus itself. The native Fortran wrapper passed its standalone harness. Two archival scripts requiring SymPy were skipped.
 
-- [README and build instructions](./README.md)
-- [Verification report](./VERIFICATION.md)
-- [Example plots](./examples/results/loading_histories.png)
-- [Abaqus single-element input](./examples/single_element.inp)
+- [README and build instructions](../../../models/two_phase/README.md)
+- [Verification report](../../../models/two_phase/docs/VERIFICATION.md)
+- [Example plots](../../../models/two_phase/examples/results/loading_histories.png)
+- [Abaqus single-element input](../../../models/two_phase/examples/single_element.inp)
 
 > You mention that Abaqus is unavailable, would it help to test in nautilus?
 
@@ -40,7 +40,7 @@ Abaqus was unavailable, so the single-element deck remains untested in Abaqus it
 
 Yes. Nautilus would add an end-to-end finite-element test of temperature transfer, reactions, and history updates through holds and cutbacks. We could compare each accepted increment with the standalone material-point solution on the same time grid. That would verify the Nautilus integration. Abaqus-specific calling behavior would still need an Abaqus run.
 
-I tried it. Nautilus’s stock prescribed-temperature UMAT example completed six increments and took one cutback. An adapted single-element deck for our material passed preflight, but Nautilus rejected the C++-backed library because its `__tls_get_addr` import failed runtime admission. Our UMAT was never called. [Nautilus run diagnostic](~/tmp/homogenization-nautilus.Av0IZq/ri2b/job.summary)
+I tried it. Nautilus’s stock prescribed-temperature UMAT example completed six increments and took one cutback. An adapted single-element deck for our material passed preflight, but Nautilus rejected the C++-backed library because its `__tls_get_addr` import failed runtime admission. Our UMAT was never called. (Original diagnostic was local.)
 
 > Nautilus is updated. Do you prefer to use the version that is built on mandrake (which does not yet contain the update) or build your own?
 
@@ -55,5 +55,5 @@ I built the updated Nautilus revision (`c06f0875`) in a separate directory. The 
 
 The unchanged UMAT completed both single-element heat–hold–cool tests, one under displacement control and one under force control. Each ran 160 increments. Across all eight integration points, the largest stress difference from the standalone solver was \(9.0\times10^{-10}\) MPa. The checks also covered temperature, reactions, all 21 history coordinates, and the energy outputs.
 
-The completed runs used a 0.03125 s increment to avoid an end-of-step rounding issue in Nautilus. Neither run took a cutback. Abaqus-specific behavior still awaits an Abaqus run. [Verification report](./VERIFICATION.md:68)
+The completed runs used a 0.03125 s increment to avoid an end-of-step rounding issue in Nautilus. Neither run took a cutback. Abaqus-specific behavior still awaits an Abaqus run. [Verification report](../../../models/two_phase/docs/VERIFICATION.md#finite-element-verification-in-nautilus)
 

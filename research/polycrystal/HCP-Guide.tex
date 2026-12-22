@@ -1,0 +1,329 @@
+\documentclass[11pt,letterpaper]{article}
+\usepackage[margin=.86in,top=.88in,bottom=.83in,headheight=15pt]{geometry}
+\usepackage{amsmath,amssymb,bm,booktabs,graphicx,fancyhdr,xcolor,helvet,hyperref}
+\definecolor{ink}{HTML}{183551}
+\definecolor{teal}{HTML}{00796F}
+\definecolor{paper}{HTML}{EDF6F4}
+\definecolor{body}{HTML}{1C3041}
+\hypersetup{colorlinks=true,urlcolor=teal,pdftitle={Elastic HCP polycrystals | A guide to the C++ UMAT}}
+\renewcommand{\familydefault}{\sfdefault}
+\pagestyle{fancy}\fancyhf{}
+\fancyhead[L]{\footnotesize\bfseries\color{teal}HOMOGENIZATION \quad / \quad STEP 01}
+\fancyhead[R]{\footnotesize\color{ink}ELASTIC HCP POLYCRYSTALS}
+\fancyfoot[L]{\footnotesize\color{ink}Material point companion \quad / \quad C++ and Eigen}
+\fancyfoot[R]{\footnotesize\bfseries\color{teal}\thepage}
+\renewcommand{\headrulewidth}{.35pt}
+\setlength{\parindent}{0pt}\setlength{\parskip}{6pt}
+\renewcommand{\arraystretch}{1.24}
+\newcommand{\heading}[2]{\clearpage\pdfbookmark[1]{#2}{p\thepage}{\small\bfseries\color{teal}#1\par}\vspace{2pt}{\fontsize{23}{27}\selectfont\color{ink}\bfseries #2\par}\vspace{4pt}}
+\newcommand{\sub}[1]{\par\vspace{4pt}{\large\color{teal}\bfseries #1\par}\nopagebreak}
+\newcommand{\boxnote}[1]{\par\vspace{3pt}\begingroup\setlength{\fboxsep}{10pt}\colorbox{paper}{\parbox{\dimexpr\linewidth-20pt}{\color{ink}#1}}\endgroup\par}
+\newcommand{\code}[1]{\textcolor{teal}{\texttt{#1}}}
+\newcommand{\fig}[1]{\par\noindent\includegraphics[width=\linewidth]{results/#1.pdf}\par}
+\newcommand{\Sg}{\mathbb S^{(r)}}
+\newcommand{\St}{\widetilde{\mathbb S}}
+\newcommand{\Qt}{\widetilde{\mathbb Q}_0}
+\newcommand{\Bg}{\mathbb B_0^{(r)}}
+\newcommand{\Mc}{\mathbb M_0}
+\newcommand{\Mt}{\widetilde{\mathbb M}_0}
+\newcommand{\sbm}{\overline{\bm\sigma}}
+\newcommand{\sg}{\sbm^{(r)}}
+\newcommand{\cg}{c^{(r)}}
+\newcommand{\Mr}{\left\langle\bm\sigma\otimes\bm\sigma\right\rangle^{(r)}}
+\newcommand{\Cov}{\mathbb C^{(r)}(\bm\sigma)}
+\newcommand{\epsb}{\overline{\bm\varepsilon}}
+\newcommand{\zr}{\mathbf Z}
+\newcommand{\x}{\bm\xi}
+\newcommand{\id}{\mathbb I}
+\newcommand{\T}{\mathsf T}
+\newcommand{\Lef}{\widetilde{\mathbb L}}
+\newcommand{\avg}[1]{\left\langle #1\right\rangle_{\!c}}
+\newcommand{\ang}[1]{\left\langle #1\right\rangle_{\!\Omega}}
+\begin{document}
+\color{body}\raggedright
+\heading{01 \quad THE EXPERIMENT}{How much load does each grain carry?}
+Pull a titanium specimen along axis 3 with an average stress of 100 MPa. A grain with its crystal $c$-axis nearly parallel to the load can carry about 109 MPa. Another, nearly perpendicular, carries about 97 MPa. Both belong to the same specimen.
+
+The C++ UMAT estimates these stresses by embedding each orientation in the effective material made up of all the orientations. Its stiffness is initially unknown. We revise it until the grains, taken together, reproduce the medium around them.
+
+\fig{orientation}
+{\small\textbf{Same 500 orientations, same 298 K load.} Each dot is the mean axial stress of one orientation. A pale line spans one estimated within-orientation standard deviation on either side of that mean. The dashed line marks the prescribed average. The short axis of the oblate shape points along the load.}
+
+\boxnote{\textbf{What to notice.} Flattening the grains raises the axial modulus by just 0.38\%, yet the spread of mean axial stresses falls by about 85\%. A good estimate of the effective modulus alone gives little assurance about the stress statistics.}
+\sub{A first pass through the code}
+Open \code{hcp.cpp} beside this guide. Start with \code{update}, which turns an end strain into stresses. Read \code{homogenize} next. Pages 2--5 explain the inputs, the shape integral and the self-consistent iteration. Pages 6--7 derive and decode the moments. Pages 8--9 interpret the results. Pages 10--11 cover checks and use in a solver.
+
+This is a small-strain, reversible elastic calculation. Temperature changes the elastic constants. Slip, hardening, thermal expansion, texture evolution and time integration are outside this step.
+
+\heading{02 \quad NOTATION}{From Das to an elastic calculation}
+Das and Ponte Casta\~neda (2021) use a linear comparison composite to study an evolving polycrystal. Their Section 2.3 also gives the elastic problem needed to initialize that calculation. Use the elastic compliance of each orientation in place of the comparison compliance. Set all polarization terms to zero.
+\[
+ \Mc^{(r)}\ \mapsto\ \Sg,\qquad \Mt\ \mapsto\ \St,\qquad
+ \bm\eta_0^{(r)}=\widetilde{\bm\eta}_0=\mathbf0,\qquad
+ \mathbf b_0^{(r)}=\mathbf0,\quad \widetilde g_0=0 .
+\]
+The elastic law at fixed temperature is $\epsb=\St\sbm$. We write $\Lef=\St^{-1}$ for stiffness to leave $\mathbb C$ available for covariance. Products below are ordinary matrix products in Mandel coordinates. The subscript 0 on $\Qt$ and $\Bg$ keeps the connection with the paper.
+
+\begin{tabular*}{\linewidth}{@{}l@{\extracolsep{\fill}}ll@{}}
+\toprule
+\textbf{Das symbol} & \textbf{Meaning here} & \textbf{C++ name}\\\midrule
+$\cg$ & Volume fraction, Eq. (1) & \code{r.c}\\
+$\mathbf Q^{(r)}$ & Crystal-to-sample rotation, $3\times3$ & \code{Qr}\\
+$\Sg$ & Rotated grain compliance & \code{r.S}\\
+$\St,\ \Lef$ & Effective compliance and stiffness & \code{m.S, m.L}\\
+$\zr$ & Common ellipsoid in Eq. (37) & \code{axes, frame}\\
+$\Qt$ & Microstructural tensor, $6\times6$ & \code{m.Q}\\
+$\Bg$ & Stress concentration tensor & \code{r.B}\\
+$\sbm,\ \sg$ & Overall and phase mean stress & \code{sigmaBar}, \code{r.B*sigmaBar}\\
+$\Mr$ & Raw second moment & \code{second} at output\\
+$\Cov$ & Conditional covariance, Eq. (12) & \code{cov} in Python\\
+\bottomrule
+\end{tabular*}
+
+\sub{What is a grain in this calculation?}
+A row represents a phase of given crystallographic orientation. Its volume fraction can stand for many grains. $\sg$ averages over that phase, and $\Cov$ estimates variation among points in it. There is no explicit grain boundary mesh or location for a peak stress. For brevity we call a row a grain.
+
+\boxnote{\textbf{Keep the two Q's apart.} Rotating a lattice changes $\mathbf Q^{(r)}$. Flattening the average grain shape changes $\zr$. Both can change the solution for $\Qt$. The shape frame is common to the aggregate and independent of each lattice rotation.}
+
+\sub{How to read a line of Eigen}
+In \code{r.B*sigmaBar}, the dot selects the field called \code{B} in one phase record. The star multiplies its $6\times6$ matrix by the six stress components. The result is another six-component vector. A loop over \code{phases} repeats that operation for every orientation.
+
+\heading{03 \quad CRYSTAL ELASTICITY}{Build one crystal and rotate it}
+\sub{Start with the five independent stiffnesses}
+Fisher and Renken (1964), Table IV, p. A487, give moduli in $10^{12}$ dyn/cm$^2$, equal to 100 GPa. For Ti at 298 K the five inputs in GPa are
+\[
+ (c_{11},c_{33},c_{44},c_{66},c_{13})=(162.4,180.7,46.7,35.2,69.0).
+\]
+Set $c_{12}=c_{11}-2c_{66}=92.0$ GPa. This enforces the basal-plane symmetry even where the printed columns round independently. \code{crystal} linearly interpolates stiffnesses between complete rows, then inverts the matrix. Its Kelvin ranges are Ti 4--923, Zr 4--1073 and Hf 4--298. Some higher-temperature entries are missing or extrapolated. The code rejects temperatures outside those ranges.
+\sub{Why the factors of two appear}
+A symmetric tensor in the Mandel basis has entries
+\[
+ [A]_M=(A_{11}, A_{22}, A_{33}, \sqrt2 A_{12},\sqrt2 A_{13},\sqrt2 A_{23})^\T .
+\]
+The dot product now includes both copies of each shear component, so stress dotted with strain is the tensor work contraction. With the crystal $c$-axis along 3, \code{stiffness} builds
+\[
+ \mathbb L_{\rm crys}=
+ \begin{pmatrix}
+ c_{11}&c_{12}&c_{13}&0&0&0\\
+ c_{12}&c_{11}&c_{13}&0&0&0\\
+ c_{13}&c_{13}&c_{33}&0&0&0\\
+ 0&0&0&2c_{66}&0&0\\
+ 0&0&0&0&2c_{44}&0\\
+ 0&0&0&0&0&2c_{44}
+ \end{pmatrix}.
+\]
+\boxnote{\textbf{Try pure shear.} For $\gamma_{12}=0.001$, Mandel strain is $0.001/\sqrt2$. Multiply by $2c_{66}$ and divide the Mandel stress by $\sqrt2$. The UMAT reports $\sigma_{12}=35.2$ MPa.}
+\sub{Change the coordinate frame}
+For each of six unit Mandel vectors, \code{mandelRotation} forms its tensor $A$, rotates it as $\mathbf Q^{(r)}A\mathbf Q^{(r)\T}$, and places the resulting Mandel vector in one column of $R$. Then $\Sg=R\mathbb L_{\rm crys}^{-1}R^\T$. This is an orthogonal change of basis. A positive definite crystal retains positive elastic energy in every orientation.
+
+\heading{04 \quad DAS EQUATION 37}{How grain shape enters the average}
+The effective medium resists compatible deformation differently in each direction $\x$. For a unit normal $\x$, define $N\mathbf v=[\mathrm{sym}(\mathbf v\otimes\x)]_M$. Its transpose takes a stress to its traction on that plane. In \code{normalMap} and \code{kernel}, compute
+\[
+ \widetilde{\mathbf K}_0=N^\T\Lef N,\quad
+ \widetilde{\mathbb H}_0=N\widetilde{\mathbf K}_0^{-1}N^\T,\quad
+ q(\x)=\Lef-\Lef\widetilde{\mathbb H}_0\Lef .
+\]
+This constructs the symmetrized index pairs of Eq. (37) automatically. Only the $3\times3$ acoustic tensor needs a linear solve at a given direction. The weighted average is
+\[
+ \Qt=\frac{\det\zr}{4\pi}\int_{|\x|=1}
+           q(\x)\,|\zr\x|^{-3}\,dS_{\x}.
+\]
+\sub{Use physical semiaxes at the input}
+With orthogonal shape frame $U$ and lengths $a_i>0$, take
+$\zr=U\,\mathrm{diag}(a_1,a_2,a_3)U^\T$ in this equation. Scaling all lengths together cancels. Song and Ponte Casta\~neda (2018), Eq. (1), use $a_3/a_1,a_3/a_2,1$ in the principal frame. Their Appendix A, Eq. (40), uses the inverse of that shape tensor inside the norm. Thus $\zr_{\rm Das}\propto\zr_{\rm Song}^{-1}$ for the same physical ellipsoid.
+\sub{Integrate in a more convenient direction}
+Let $\mathbf u=\zr\x/|\zr\x|$. The solid angle changes by
+$dS_u=\det(\zr)|\zr\x|^{-3}dS_{\x}$. The entire shape weight is now in the direction.
+\[
+ \Qt=\frac1{4\pi}\int_{|\mathbf u|=1}
+ q\!\left(\frac{\zr^{-1}\mathbf u}{|\zr^{-1}\mathbf u|}\right)dS_u
+ \ \equiv\ \ang{q}.
+\]
+\code{ellipsoid} samples $\mathbf u$ in the principal frame, divides by each semiaxis, normalizes and rotates into the sample. An even integrand permits half a sphere. Gauss--Legendre panels resolve rapid angular changes for thin shapes. The demo uses order 12 per panel. Increase the order and compare if the aspect ratio is extreme.
+\boxnote{\textbf{Predict the laminate.} As $a_3$ shrinks, almost every mapped direction approaches $\pm\mathbf n_3$. The integral tends to $q(\mathbf n_3)$. Entering exactly one zero semiaxis selects this limit directly. The tests also approach it with positive thickness.}
+
+\sub{One direction by hand}
+Take $U=I$, $(a_1,a_2,a_3)=(1,1,0.2)$ and $\mathbf u=(1,0,1)/\sqrt2$. The mapped unit normal is $(1,0,5)/\sqrt{26}$. Flattening the shape has moved this sample toward the layer normal. Reversing the semiaxis convention would move it toward the plane instead.
+
+\heading{05 \quad DAS EQUATIONS 36--40}{Close the self-consistent loop}
+Imagine guessing the compliance of everything around a grain. That guess determines the shape integral. The integral then determines how much stress each grain carries. If those stresses imply a different overall compliance, update the guess.
+
+In elastic form, Eq. (36) reads
+\[
+ \St=\left[\sum_r\cg(\Sg+\Mc^*)^{-1}\right]^{-1}-\Mc^*,
+ \qquad \Mc^*=\Qt^{-1}-\St .
+\]
+For a laminate $\Qt$ is singular. To cover that case too, use Eqs. (38)--(39) and a residual that stays finite. Write $\avg{X}=\sum_r\cg X_r$ for a phase average.
+\sub{One pass through \texttt{homogenize}}
+\textbf{1. Guess.} Start from $\St=\avg{\Sg}$, the result of giving every orientation the same stress. Compute $\Lef$ and then $\Qt$ from page 4.
+
+\textbf{2. Localize.} For each orientation define a compliance difference $\Delta_r$ and a helper $T_r$. Matrix order matters here.
+\[
+ \Delta_r=\Sg-\St,\qquad
+ \Bg=[\id+\Qt\Delta_r]^{-1},\qquad
+ T_r=\Delta_r\Bg,\qquad
+ \sg=\Bg\sbm .
+\]
+$T_r$ is symmetric because $(I+\Delta_r\Qt)^{-1}\Delta_r=\Delta_r(I+\Qt\Delta_r)^{-1}$. In general $\Bg$ is not symmetric.
+
+\textbf{3. Compare.} Form $F=\avg{T_r}$. Since $\Bg=\id-\Qt T_r$, a zero residual implies $\avg{\Bg}=\id$ and $\avg{\Sg\Bg}=\St$. These are exactly the stress and strain average checks. For invertible $\Qt$, substituting $\Bg=(\Sg+\Mc^*)^{-1}\Qt^{-1}$ recovers Eq. (36).
+
+\textbf{4. Update.} If $\|F\|_F/\|\St\|_F<2\,10^{-13}$, keep the current medium. Otherwise use
+\[
+ \St_{\rm new}=\avg{\Sg\Bg}\avg{\Bg}^{-1}
+              =\St+F(\id-\Qt F)^{-1}
+\]
+and repeat. The code removes numerical skew from symmetric quantities. It reports failure if 100 passes are insufficient.
+\boxnote{\textbf{Sanity check.} Give every row the same orientation. Then $\Delta_r=0$, $\Bg=\id$ and every mean stress equals the applied stress. Shape has no effect.}
+
+\heading{06 \quad DAS EQUATION 41}{Recover the second moments}
+Imagine changing the compliance of orientation $r$ by a tiny symmetric matrix $H$ while holding $\sbm$ fixed. The change in overall complementary energy measures how much stress that orientation carries, including the fluctuations. With the polarization terms gone, Eq. (41) becomes the directional identity
+\[
+  \cg\,\Mr:H
+   =\sbm^\T\,\delta\St\,\sbm,\qquad \delta\Sg=H .
+\]
+Here $A:B=\mathrm{tr}(A^\T B)$. Both sides use twice the complementary energy. A separate perturbation for each of 21 entries in every phase would be expensive. The code instead differentiates the converged equations once and uses an adjoint, which moves the derivative from the input to the scalar output.
+\sub{Where the extra variance comes from}
+The following is a derivation for this implementation. Write $X=\delta\St$. Differentiating the inverse in $\Bg$ and the acoustic solve on page 4 gives
+\[
+ \delta T_r=\Bg{}^\T(\delta\Sg-X)\Bg-T_r\,\delta\Qt\,T_r,
+ \qquad \delta\Qt=-\ang{q X q}.
+\]
+The second identity follows from $\delta\Lef=-\Lef X\Lef$ and $\delta K^{-1}=-K^{-1}(\delta K)K^{-1}$, at fixed shape. Introduce two linear maps on symmetric matrices,
+\[
+ \mathcal P(X)=\avg{T_r X T_r},\qquad
+ \mathcal A(X)=\ang{(q-\Qt)X(q-\Qt)} .
+\]
+Substitute $\Bg=\id-\Qt T_r$ into $\avg{\delta T_r}=0$. Terms linear in $\avg{T_r}$ vanish. The remaining terms give the forward derivative
+\[
+ X-\mathcal P(\mathcal A(X))=\avg{\Bg{}^\T\,\delta\Sg\,\Bg}.
+\]
+\sub{Reverse the order to get every phase at once}
+Both maps are self-adjoint under $A:B$. Move them across the contraction in the first equation and reverse their order. Solve for a common $6\times6$ matrix $Y$.
+\[
+ Y=\sbm\sbm^\T+\mathcal A(\mathcal P(Y)),\qquad
+ \boxed{\Mr=\Bg Y\Bg{}^\T}.
+\]
+\code{Sensitivity::solve} iterates these equations to a relative change of $2\,10^{-13}$. Dropping the correction would give just $\sg\sg{}^\T$. In a laminate there is only one kernel value, so $\mathcal A=0$ and the phase fields are uniform.
+
+\boxnote{\textbf{Why the volume fraction disappears.} Contract the forward equation with $Y$ for a perturbation of phase $r$ only. Its right side is $\cg\,Y:(\Bg{}^\T H\Bg)=\cg\,(\Bg Y\Bg{}^\T):H$. The factor $\cg$ cancels the same factor in Eq. (41)'s directional identity.}
+
+\heading{07 \quad OUTPUT}{Decode a grain in STATEV}
+The UMAT receives engineering shear strains and returns physical shear stresses. Define $D=\mathrm{diag}(1,1,1,1/\sqrt2,1/\sqrt2,1/\sqrt2)$. At the end of the increment,
+\[
+ \epsb_M=D(\texttt{STRAN}+\texttt{DSTRAN}),\quad
+ \sbm_M=\Lef\epsb_M,\quad
+ \texttt{STRESS}=D\sbm_M,\qquad
+ \texttt{DDSDDE}=D\Lef D .
+\]
+In \code{update}, each grain contributes $D\Bg\sbm_M$ and, in full mode, $D\left(\Mr\right)_M D$ to \code{STATEV}. These have units MPa and MPa$^2$. Use both factors of $D$ for the second moment.
+
+\sub{Follow the first row of \texttt{sphere\_298K.csv}}
+The full block contains 27 numbers. Positions are one-based below. For grain $r$ add $27(r-1)$ to each position. The labels follow $11,22,33,12,13,23$.
+\begin{center}
+\begin{tabular}{@{}ll@{}}
+\toprule
+\textbf{Positions} & \textbf{Quantity or index pairs}\\\midrule
+1--6 & Six mean stresses in component order\\
+7--12 & $11$ paired with $11,22,33,12,13,23$\\
+13--17 & $22$ paired with $22,33,12,13,23$\\
+18--21 & $33$ paired with $33,12,13,23$\\
+22--24 & $12$ paired with $12,13,23$\\
+25--26 & $13$ paired with $13,23$\\
+27 & $23$ paired with $23$\\
+\bottomrule
+\end{tabular}
+\end{center}
+The first grain has $|\cos\theta|=0.03054$. Read its mean from \code{STATEV(3)} and its raw axial second moment from \code{STATEV(18)}. Subtract the square of the mean.
+\[
+ \bar\sigma_{33}^{(1)}=96.94683\ {\rm MPa},\quad
+ \langle\sigma_{33}^{2}\rangle^{(1)}=9414.48285\ {\rm MPa}^2,
+ \qquad
+ \sqrt{9414.48285-96.94683^2}\simeq3.97\ {\rm MPa}.
+\]
+\boxnote{\textbf{Use full precision in code.} In general $\Cov=\Mr-\sg\otimes\sg$. Near a uniform field this subtracts two nearly equal numbers. Inspect the scale of any negative variance before treating it as roundoff. The demo preserves the raw CSV values.}
+
+\heading{08 \quad RESULTS}{Read the histograms}
+The driver fixes the same 500 equal-volume orientations for every case. It obtains the tangent with a zero-strain call, solves the full six-component system for the strain giving $\bar\sigma_{33}=100$ MPa and all other stresses zero, then calls the UMAT again. This allows lateral strains and any small shear strains due to finite sampling.
+\fig{histograms}
+{\small\textbf{Axial phase means.} Bin heights are fractions of the total volume. Within each row the two panels use the same bins and axes. The dashed line is the overall axial stress. The two temperatures have different horizontal ranges.}
+\sub{Why are the histograms asymmetric?}
+Many orientations have a $c$-axis far from the tensile axis. Over much of that range, the mean stress varies slowly with alignment, as the curve on page 1 shows. Many grains therefore land in the first few bins. A smaller subset extends toward higher stresses.
+
+Flattening the grains along the load direction brings their axial tractions closer together. The exact laminate gives one spike at 100 MPa because equilibrium requires continuous normal traction across every interface. In-plane stresses can still differ between layers.
+
+\heading{09 \quad RESULTS}{Separate two sources of variability}
+Let $m_r=\bar\sigma_{33}^{(r)}$. The law of total variance adds the variance of those means to the average of the conditional variances. The second term is invisible in the histograms.
+\[
+ \underbrace{\langle\sigma_{33}^2\rangle-\bar\sigma_{33}^2}_{\text{total variance}}
+ =\underbrace{\sum_r\cg(m_r-\bar\sigma_{33})^2}_{\text{between orientations}}
+ +\underbrace{\sum_r\cg\left(\langle\sigma_{33}^2\rangle^{(r)}-m_r^2\right)}_{\text{within orientations}} .
+\]
+\begin{center}
+\begin{tabular*}{\linewidth}{@{\extracolsep{\fill}}lrrrrr@{}}
+\toprule
+\textbf{Ti shape} & \textbf{K} & $E_3$ \textbf{(GPa)} & \textbf{Between} & \textbf{Within} & \textbf{Total}\\ \midrule
+Sphere & 298 & 115.20 & 3.35 & 4.02 & 5.23\\
+Oblate & 298 & 115.63 & 0.51 & 2.46 & 2.51\\
+Laminate & 298 & 116.09 & 0.00 & 0.00 & 0.00\\ \midrule
+Sphere & 773 & 82.80 & 7.13 & 8.89 & 11.40\\
+Oblate & 773 & 84.14 & 1.02 & 5.11 & 5.21\\
+Laminate & 773 & 85.65 & 0.00 & 0.00 & 0.00\\
+\bottomrule
+\end{tabular*}
+\end{center}
+{\small The last three columns are square roots in MPa. Add their \emph{squares}. $E_3=\bar\sigma_{33}/\bar\varepsilon_{33}$. For the sphere at 298 K, about 59\% of the axial variance comes from within orientations.}
+\fig{six_components}
+{\small\textbf{Spherical Ti at 298 K.} All six mean stress components are available. Even with no macroscopic shear, individual orientations carry shear. The dashed lines show the corresponding macroscopic components.}
+
+\heading{10 \quad VERIFICATION}{How to check the implementation}
+Run \code{make check} to reproduce the tests. The first group calls C++ functions directly. The Python checks load the library and call \code{umat\_}. Values below are from the supplied run. Matrix errors use Frobenius norms.
+\sub{Test the geometry independently}
+\textbf{Sphere.} In an isotropic medium of Poisson ratio $\nu$, the spherical Eshelby tensor has hydrostatic and deviatoric eigenvalues $(1+\nu)/[3(1-\nu)]$ and $(8-10\nu)/[15(1-\nu)]$. Compare $\Qt$ to $\Lef(\id-\mathbb S_{\rm Esh})$. The relative error was $2.03\,10^{-15}$.
+
+\textbf{Layers.} For normal 3, prescribe the common in-plane strains $p=(11,22,12)$ and the common tractions $n=(33,13,23)$ in Mandel coordinates. In each layer solve
+\[
+ \sigma_p^{(r)}=(\mathbb S_{pp}^{(r)})^{-1}
+ (\varepsilon_p-\mathbb S_{pn}^{(r)}\sigma_n).
+\]
+Average the resulting stresses and strains. Six independent mixed loads give a maximum normalized error of $5.24\,10^{-16}$ including the local means and the zero-fluctuation check. For positive thickness, the relative stiffness error against the same layered solution decreases steadily.
+\begin{center}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+$a_3/a_1$ with $a_1=a_2$ & $10^{-1}$ & $10^{-2}$ & $10^{-3}$ & $10^{-4}$\\
+Relative error & $3.90\,10^{-3}$ & $4.64\,10^{-4}$ & $4.73\,10^{-5}$ & $4.74\,10^{-6}$\\
+\bottomrule
+\end{tabular}
+\end{center}
+\textbf{Rotated triaxial shape.} For semiaxes $(2,1,0.5)$ the mapped integral agrees with direct weighting in Eq. (37) to $4.66\,10^{-10}$. Increasing the mapped order from 12 to 20 changes the effective stiffness by $1.50\,10^{-11}$ in relative norm.
+\sub{Test localization and the derivatives}
+For a three-phase mixed load, perturb one phase in 21 symmetric compliance directions and re-solve the aggregate at fixed stress. The raw second moment agrees to $1.19\,10^{-10}$ in relative norm. The complementary energy identity
+$\sum_r\cg\,\Sg:\Mr=\sbm^\T\St\sbm$ holds to $1.62\,10^{-14}$. The UMAT strain tangent agrees with centered differences to $4.10\,10^{-13}$.
+\par\textbf{A small FE check.} The separate NumPy unit brick uses the example forces, constraints and material card. At all eight integration points the predicted mean axial stresses of the three phases are 105.03, 93.30 and 97.48 MPa. Weighting them by 0.5, 0.3 and 0.2 gives 100 MPa. This checks the example independently of a commercial or Nautilus host.
+\boxnote{\textbf{Scope of verification.} These checks establish numerical consistency. The self-consistent estimate remains an approximation for a general microstructure. A full-field comparison or diffraction experiment would test its physical accuracy.}
+
+\heading{11 \quad PRACTICAL USE}{Change the grains and run the model}
+\sub{Prepare the material}
+Use a C++17 compiler with Eigen 3.4, Python, NumPy and Matplotlib. From the package directory run \code{make check} and \code{make demo}. To try the three-row example, run
+\begin{verbatim}
+python3 demo.py --grains examples/weighted.csv --out small
+\end{verbatim}
+The CSV has columns \code{weight,qw,qx,qy,qz}. A quaternion is a compact description of a rotation. For angle $\phi$ around unit axis $\mathbf n$, enter $(\cos(\phi/2),\mathbf n\sin(\phi/2))$. The identity is $(1,0,0,0)$. We normalize the quaternions and the positive weights. Default orientations use normalized Gaussian four-vectors with seed 2021.
+
+\textbf{Future pole figures.} For HCP elasticity the $c$-axis alone fixes the elastic response, since a spin about it leaves the stiffness unchanged. A corrected basal-pole density could give weights on equal-solid-angle cells. A single pole figure generally leaves the spin undetermined. For slip, preserve complete orientations from an ODF reconstruction or measured orientation data. The CSV already accepts them.
+\sub{Connect to a host}
+\begin{tabular*}{\linewidth}{@{}l@{\extracolsep{\fill}}l@{}}
+\toprule
+\textbf{PROPS positions} & \textbf{Meaning}\\\midrule
+1, 2, 3 & Metal (1 Ti, 2 Zr, 3 Hf), quadrature order, moment flag\\
+4--6, 7--10 & Semiaxes and scalar-first shape quaternion\\
+11 onward & One weight and four quaternion values per row\\
+\bottomrule
+\end{tabular*}
+
+Set \code{NPROPS} to $10+5N$. Flag 0 uses $6N$ state entries, flag 1 uses $27N$. For $N=500$ that is 13,500 doubles per integration point in full mode. The small cube example is preferable for a first host check. See the README for the GNU calling convention and build commands.
+
+\textbf{Temperature changes.} The UMAT uses total mechanical strain and $T=\texttt{TEMP}+\texttt{DTEMP}$ in kelvin. The forward derivative on page 6 gives $X=d\St/dT$, hence $\texttt{DDSDDT}=-D\Lef X\sbm_M$. At a table knot use the right slope except at the upper endpoint. Initial stress and finite rotations are unsupported.
+\sub{Reading path}
+Hershey (1954), pp. 236--240, motivates the self-consistent embedding for cubic crystals. Willis (1981), Section V, gives the broader setting. Fisher and Renken (1964), Table IV, supply the data. See \href{https://doi.org/10.1016/j.jmps.2020.104202}{Das and Ponte Casta\~neda (2021)}, pp. 7--8, for the comparison medium and moments, and \href{https://doi.org/10.1016/j.ijplas.2018.07.004}{Song and Ponte Casta\~neda (2018)}, Eq. (1) and Appendix A, for evolving texture and shape.
+\end{document}

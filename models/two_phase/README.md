@@ -1,18 +1,19 @@
 # Thermo-elasto-viscoplastic composite homogenization
 
-This C++17 material point implements the corrected 21-coordinate, matrix-reference Hashin–Shtrikman–Willis comparison model. It represents a compressible isotropic matrix containing statistically isotropic spherical particles. Each phase has an elastic spring, a thermal eigenstrain and, if enabled, isochoric Norton flow. The macroscopic strain and temperature can change independently and need not follow a proportional path.
+This C++17 material point implements the corrected 21-coordinate, matrix-reference Hashin–Shtrikman–Willis comparison model. It represents a compressible isotropic matrix containing statistically isotropic spherical inclusions. Each phase has an elastic spring, a thermal eigenstrain and, if enabled, isochoric Norton flow. The macroscopic strain and temperature can change independently and need not follow a proportional path.
 
-The comparison material uses one mobility for each phase, driven by that phase's RMS von Mises stress. Within the model, the localized means, stress moments, elastic energy and intrinsic power follow from equilibrium and the fixed history. For a physical composite, those quantities are predictions from a representative geometry and a phasewise RMS closure. Particle spacing, local peak stresses and the distribution of viscous strain are additional physical information. The verification report describes three cases that expose these limits. See the [mathematical reference](Thermoviscoplastic-Mathematical-Reference.pdf), [implementation specification](Thermoviscoplastic-Implementation-Specification.md) and [reconciliation](Thermoviscoplastic-Reconciliation.pdf).
+The comparison material uses one mobility for each phase, driven by that phase's RMS von Mises stress. Within the model, the localized means, stress moments, elastic energy and intrinsic power follow from equilibrium and the fixed history. For a physical composite, those quantities are predictions from a representative geometry and a phasewise RMS closure. Inclusion spacing, local peak stresses and the distribution of viscous strain are additional physical information. The verification report describes three cases that expose these limits. See the [mathematical reference](../../research/two_phase/step3/Thermoviscoplastic-Mathematical-Reference.pdf), [implementation specification](../../research/two_phase/step3/Thermoviscoplastic-Implementation-Specification.md) and [reconciliation](../../research/two_phase/step3/Thermoviscoplastic-Reconciliation.pdf).
 
 ## Build and run
 
-From the project directory, with CMake 3.16 or newer and a C++17 compiler, run the following commands.
+Start in this model directory with CMake 3.16 or newer and a C++17 compiler.
 
 ```sh
-cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
-cmake --build build
-ctest --test-dir build --output-on-failure
-./build/material_point results
+b=$(mktemp -d)
+cmake -S ../.. -B "$b" -DBUILD_HCP=OFF -DCMAKE_BUILD_TYPE=Release
+cmake --build "$b"
+(cd "$b" && ctest --output-on-failure)
+"$b/material_point" "$b/results"
 ```
 
 CMake builds the Fortran wrapper and its test when it finds a Fortran compiler. Use `-DBUILD_FORTRAN_UMAT=OFF` for a C++-only build. The constitutive library, C++ bridge, examples and C++ tests use the standard library. Python and matplotlib are needed only to regenerate the example figure. The supplied verification archive's Python dependencies are needed only to regenerate the test fixtures or rerun its original calculations.
@@ -25,7 +26,7 @@ CMake builds the Fortran wrapper and its test when it finds a Fortran compiler. 
 | [examples/material_point.cpp](examples/material_point.cpp) | Four loading histories, including a scalar free-expansion stress solve |
 | [examples/single_element.inp](examples/single_element.inp) | C3D8 example with prescribed temperature and axial displacement |
 | [tests/](tests/) | C++ regressions, supplied-oracle fixtures and Fortran calling test |
-| [VERIFICATION.md](VERIFICATION.md) | Executed checks, thresholds, results and verification boundaries |
+| [VERIFICATION.md](docs/VERIFICATION.md) | Executed checks, thresholds, results and verification boundaries |
 
 ## Inputs and history
 
@@ -81,12 +82,12 @@ Repeated calls from the same start-of-increment state return the same candidate.
 
 The fixed-form `src/umat.f` provides the conventional UMAT entry point, including the host `CHARACTER*80` calling convention. Its `BIND(C)` interface passes explicit double-precision reals and C integers to the C++ bridge. Use the Abaqus installation's supported Fortran compiler for this file and a compatible C++ compiler and runtime for the two C++ files. The local CMake tests exercise this boundary using GNU Fortran and GNU C++.
 
-For a Linux installation with a compatible GNU C++ toolchain, compile the two C++ files as position-independent objects from the project directory.
+For a Linux installation with a compatible GNU C++ toolchain, compile the two C++ files as position-independent objects from this model directory.
 
 ```sh
-mkdir -p build/abaqus
-c++ -std=c++17 -O2 -fPIC -Iinclude -c src/homogenization.cpp -o build/abaqus/homogenization.o
-c++ -std=c++17 -O2 -fPIC -Iinclude -c src/umat.cpp -o build/abaqus/umat_bridge.o
+mkdir -p "$b/abaqus"
+c++ -std=c++17 -O2 -fPIC -Iinclude -c src/homogenization.cpp -o "$b/abaqus"/homogenization.o
+c++ -std=c++17 -O2 -fPIC -Iinclude -c src/umat.cpp -o "$b/abaqus"/umat_bridge.o
 ```
 
 In the job directory's `abaqus_v6.env`, append both absolute object paths followed by `-lstdc++` to the installation's existing `link_sl` command. Preserve its placeholders and its string or tuple format. Abaqus can then compile the Fortran source with its configured compiler and link the C++ objects when the job is submitted. For a tuple-valued setting, append `("/absolute/path/homogenization.o", "/absolute/path/umat_bridge.o", "-lstdc++")`. The CMake archives are separate development targets. [Abaqus link customization](https://docs.software.vt.edu/abaqusv2026/English/SIMACAEILGRefMap/simailg-c-envsys.htm)
@@ -104,10 +105,10 @@ This is a site-specific link recipe. The independently executed C++ and Fortran 
 | History | Behavior |
 |---|---|
 | [Axial strain ramp and hold](examples/results/ramp_hold.csv) | A ramp to 0.2% axial strain generates deviatoric stress. At fixed strain the axial stress relaxes toward a residual hydrostatic stress. |
-| [Free heating](examples/results/free_heating.csv) | The stress-controlled point expands as temperature rises. The lower-expansion particles are in tension while the matrix is in compression, even with zero composite stress. |
+| [Free heating](examples/results/free_heating.csv) | The stress-controlled point expands as temperature rises. The lower-expansion inclusions are in tension while the matrix is in compression, even with zero composite stress. |
 | [Constrained heating, hold and cooling](examples/results/constrained_cycle.csv) | Zero total strain gives compressive macrostress during heating. The matrix RMS can relax during the hold and rise again near the end of cooling because the mismatch history persists. |
 | [Combined loading](examples/results/combined.csv) | Axial strain, oscillating shear and a temperature cycle exercise nonproportional thermomechanical loading. |
 
-The CSVs include strain and temperature, macrostress, each phase's axial and mean normal stresses and RMS equivalent stress, and the separate energy and power diagnostics. Regenerate the figure with `python3 examples/plot_histories.py results loading_histories.png`.
+The CSVs include strain and temperature, macrostress, each phase's axial and mean normal stresses and RMS equivalent stress, and the separate energy and power diagnostics. Regenerate the figure with `python3 examples/plot_histories.py "$b/results" "$b/loading_histories.png"`.
 
 The model assumes small strain, perfect bonding, fixed microstructure and phase properties, and prescribed spatially uniform temperature at each point. Its principal limitations are the phase-uniform viscous mobility, uniform stress inside a comparison inclusion, and the reduced space of accessible viscous histories. The verification report gives the tested numerical error scales. Physical prediction accuracy requires evidence for the intended microstructure, loads and observables.
