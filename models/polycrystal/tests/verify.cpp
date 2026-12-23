@@ -1,8 +1,20 @@
 #include "hcp.hpp"
 #include <future>
+#include <type_traits>
 #include <iostream>
 #include <iomanip>
 using namespace hcp;
+
+static_assert(std::is_constructible_v<Sensitivity, Medium&>);
+static_assert(std::is_constructible_v<Sensitivity, const Medium&>);
+static_assert(!std::is_constructible_v<Sensitivity, Medium&&>);
+static_assert(!std::is_constructible_v<Sensitivity, const Medium&&>);
+
+// Prepared::derivative must always refer to its own medium.
+static_assert(!std::is_copy_constructible_v<Prepared>);
+static_assert(!std::is_copy_assignable_v<Prepared>);
+static_assert(!std::is_move_constructible_v<Prepared>);
+static_assert(!std::is_move_assignable_v<Prepared>);
 
 void check(const char* label, double error, double tol) {
     std::cout << std::scientific << std::setprecision(3) << error << "   " << label << std::endl;

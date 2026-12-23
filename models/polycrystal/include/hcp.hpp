@@ -52,10 +52,14 @@ struct Medium {
 };
 
 Medium homogenize(std::vector<Phase>, Rule);
+// Borrows a named Medium. Keep it alive, unmoved and unchanged for
+// the lifetime of the sensitivity and any copies of it.
 struct Sensitivity {
     const Medium& m;
     std::vector<M6> deltaQ;
     explicit Sensitivity(const Medium&);
+    Sensitivity(Medium&&) = delete;
+    Sensitivity(const Medium&&) = delete;
     M6 complianceSlope() const;
     M6 momentSource(const V6& sigmaBar) const;
 private:

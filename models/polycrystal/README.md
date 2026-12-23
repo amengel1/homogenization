@@ -72,6 +72,14 @@ Read [hcp.cpp](src/hcp.cpp), [card.cpp](src/card.cpp) and the [UMAT boundary](sr
 
 In [C++](include/hcp.hpp) use `hcp::update` for a direct call. For repeated strains construct `hcp::Prepared op(props, count, kelvin)` and call `op.apply(engineering)`. The object owns its data, has no mutators and can be shared by concurrent readers. Construct a new object whenever temperature, metal, quadrature, shape, mode or orientation records change. There is no shared cache. Only full mode retains the angular terms needed for the adjoint. Every UMAT trial prepares from its inputs.
 
+For low-level derivative work, keep a named medium alive and unchanged while any sensitivity borrows it. Moving or assigning the medium can invalidate the correspondence between its directions and the stored kernels. The compiler rejects temporary media. Prepared owns its medium and cannot be copied or moved.
+
+```cpp
+const auto medium = hcp::prepare(props, count, kelvin);
+const hcp::Sensitivity sensitivity(medium);
+const auto slope = sensitivity.complianceSlope();
+```
+
 The [Abaqus/Standard UMAT interface](https://docs.software.vt.edu/abaqusv2025/English/SIMACAESUBRefMap/simasub-c-umat.htm) defines the step flags. This adapter supports the GNU Linux convention with 32-bit integers, binary64 arrays and trailing by-value size_t length 80. Use NDI=NSHR=3 and NTENS=6. Nonzero JSTEP(3) is fatal. KINC=0, nonzero JSTEP(4) or zero duration returns only DDSDDE at beginning TEMP. An ordinary positive-duration trial, including zero DSTRAN, evaluates STRAN + DSTRAN at TEMP + DTEMP. Start stress-free. At fixed strain DDSDDT includes the effective compliance slope. SSE = ½ σᵀ ε. Dissipation and heat channels vanish.
 
 Failure leaves candidate arrays and energies intact. A representability overflow requests PNEWDT at most 0.5. Invalid configuration, temperature or a failed comparison solve sets zero, which stops the tested Nautilus profile. This fatal signal is host-specific. Abaqus behavior and linkage remain untested. See [host reproduction](../../verification/nautilus/README.md) and [numerical evidence](docs/verification.md).
