@@ -1,0 +1,30 @@
+./verify
+2.026e-15   sphere Q vs isotropic Eshelby
+5.236e-16   exact laminate, 6 loads, macro and phase stresses and zero covariance
+  thickness 1.000e-01  relative stiffness error 3.895e-03
+  thickness 1.000e-02  relative stiffness error 4.643e-04
+  thickness 1.000e-03  relative stiffness error 4.731e-05
+  thickness 1.000e-04  relative stiffness error 4.740e-06
+4.740e-06   thin finite ellipsoid vs exact laminate
+1.496e-11   triaxial stiffness, orders 12 vs 20
+4.664e-10   mapped Q vs direct Das integral
+4.710e-16   rotate all grains and shape, scale axes
+3.779e-14   stress average
+2.649e-14   strain average
+1.621e-14   energy identity including fluctuations
+1.185e-10   Eq. 41 vs full SC centered differences, 21 entries
+All C++ checks passed.
+python3 check_umat.py
+PASS  single-crystal stresses, shear, rotation, energy, Ti/Zr/Hf and endpoints
+PASS  DDSDDE relative error 4.099e-13
+PASS  DDSDDT error in MPa/K 1.550e-11
+PASS  unequal weights, STATEV packing, covariance, card and temperature-only changes
+Expect five diagnostic messages for intentional bad inputs.
+HCP UMAT failure: Kelvin temperature outside complete table
+HCP UMAT failure: Incorrect DEPVAR count
+HCP UMAT failure: Expected GNU 3D UMAT
+HCP UMAT failure: Grain weights must be positive
+HCP UMAT failure: Bad quaternion
+PASS  invalid inputs rejected without committing output
+python3 check_cube.py
+PASS  independent unit brick, 8 integration points, 3 weighted phases

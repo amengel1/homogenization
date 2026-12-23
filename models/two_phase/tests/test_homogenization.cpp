@@ -3,6 +3,8 @@
 
 #include <algorithm>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <iterator>
 #include <limits>
@@ -468,6 +470,22 @@ void testRestartAndSubstepping()
         const auto trial = material.step(old, controls(ref.y), ref.dt);
         require(trial, "restart prehistory");
         old = trial.candidate;
+    }
+    // The original executable wrote this record before the directory move.
+    std::ifstream legacy(std::filesystem::path(__FILE__).parent_path() / "v1.restart");
+    Record imported;
+    require(material.readRestart(legacy, imported), "read pre-move record");
+    auto original = old;
+    for (const auto& ref : {reference::path[2], reference::path[3]}) {
+        const auto direct = material.step(original, controls(ref.y), ref.dt);
+        const auto replay = material.step(imported, controls(ref.y), ref.dt);
+        require(direct && replay, "continue pre-move reversal");
+        arrayNear(replay.stress, direct.stress, 2e-8, "restart stress");
+        arrayNear(replay.candidate.history, direct.candidate.history, 2e-13, "restart state");
+        near(replay.candidate.intrinsicEnergy, direct.candidate.intrinsicEnergy, 5e-12, "restart dissipation");
+        near(replay.candidate.numericalEnergy, direct.candidate.numericalEnergy, 5e-12, "restart remainder");
+        original = direct.candidate;
+        imported = replay.candidate;
     }
     std::stringstream checkpoint;
     require(material.writeRestart(checkpoint, old), "write restart");
