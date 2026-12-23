@@ -62,3 +62,17 @@ The full spherical direct range was 1822–1848 µs and prepared application too
 At 500 rows a STATEV copy uses 108,000 bytes for full mode, 24,000 for means and zero for macro. For 10,000 fully integrated bricks that is 8.64, 1.92 and 0 GB per copy. These are estimates excluding solver workspace, candidate duplication and files. A prepared sphere retains 769,584, 585,264 or 1,264 bytes respectively including vector capacity, excluding allocator overhead and temporary storage. It can be shared across identical points. The direct UMAT prepares afresh on each call. A future batch API could group identical cards and temperatures, or reuse quadrature across temperatures while recomputing the medium and derivatives.
 
 This evidence tests equations, convergence and interoperability. It does not establish microstructural prediction accuracy or qualify a production solver configuration.
+
+## HCP1A-R1 corrective checks
+
+The C++ suite checks at compile time that Sensitivity borrows mutable or const lvalues and rejects both kinds of rvalue. Prepared owns its medium, cannot be copied or moved and remains usable after an overflowing trial. A deliberately noncontracting operator exercises the fatal iteration limit.
+
+For the weighted 298 K example, apply strain only in 11. These are binary64 range probes without physical meaning.
+
+| Strain | Expected outcome |
+|---|---|
+| 1e150 | Mode 1 requests cutback when the adjoint moment exceeds range. Modes 0 and 2 give finite responses. |
+| 7.9e148 | The full-mode adjoint fits, but the second orientation's 11,11 raw moment overflows. Request cutback. |
+| 1e200 | Energy overflows in every mode. Request cutback. |
+
+The ABI suite also checks addition of two finite strains that overflows, preservation of incoming PNEWDT = 0.25, unchanged candidate arrays and scalar channels, a normal retry and fatal temperature rejection. For a mixed load scaled by 1e100 and 1e-100, raw moments must scale quadratically. These representable cases expose overflow or underflow in the squared iteration norm. Stress magnitudes outside 1e-70 to 1e70 MPa (excluding zero) use a unit-scale adjoint with the same 2e-13 tolerance and iteration limit. The ordinary solve and the forward temperature derivative retain their original scaling.

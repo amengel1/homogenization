@@ -1,6 +1,7 @@
 #include "hcp.hpp"
 #include <future>
 #include <type_traits>
+#include <string>
 #include <iostream>
 #include <iomanip>
 using namespace hcp;
@@ -148,6 +149,26 @@ void generalShape() {
     perturbPhase(homogenize(specimen(),ellipsoid(V3(2,1,0),U,12)),2,s);
 }
 
+void sensitivityFailure() {
+    // Deliberately break contraction. With Q=0 and T=I the single normal
+    // kernel preserves the 11 source, so each iteration adds it again.
+    Medium m=homogenize(specimen(),ellipsoid(V3(1,1,0),M3::Identity(),12));
+    m.L.setIdentity();
+    m.Q.setZero();
+    for (auto& phase:m.phases) phase.T.setIdentity();
+    try {
+        Sensitivity(m).momentSource(V6::Unit(0));
+    } catch (const std::overflow_error&) {
+        throw;
+    } catch (const std::runtime_error& error) {
+        require(std::string(error.what())=="SC sensitivity did not converge",
+                "Unexpected sensitivity error");
+        std::cout << "PASS nonconvergence remains fatal\n";
+        return;
+    }
+    throw std::runtime_error("Noncontracting sensitivity was accepted");
+}
+
 void preparedTrials() {
     V6 e;
     e << .001,-.0001,-.0002,.0012,.0004,-.0005;
@@ -158,6 +179,13 @@ void preparedTrials() {
         Prepared cold(card,count,298), hot(card,count,773);
         const auto a=update(card,count,stateSize(card,count),298,e);
         const auto b=update(card,count,stateSize(card,count),773,-e);
+        // A failed response must leave the shared operator reusable.
+        try {
+            cold.apply(1.e200*V6::Unit(0));
+            throw std::runtime_error("Unrepresentable load accepted");
+        } catch (const std::overflow_error&) {
+            // The next calls compare against the pre-failure result.
+        }
         card[0]=2;
         Prepared zr(card,count,298);
         const auto c=update(card,count,stateSize(card,count),298,e);
@@ -179,6 +207,7 @@ void preparedTrials() {
 }
 
 int main() {
+    sensitivityFailure();
     preparedTrials();
     sphere();
     laminate();

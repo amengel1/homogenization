@@ -268,7 +268,9 @@ M6 Sensitivity::solve(const M6& source, bool adjoint) const {
                                 : phaseSum(angularSum(X));
         M6 next=source+correction;
         require(next.allFinite(), "Nonfinite SC derivative");
-        if ((next-X).norm()<=2.e-13*next.norm()) return next;
+        double norm=next.norm();
+        require(std::isfinite(norm), "SC derivative norm exceeds range");
+        if ((next-X).norm()<=2.e-13*norm) return next;
         X=next;
     }
     throw std::runtime_error("SC sensitivity did not converge");
@@ -284,6 +286,20 @@ M6 Sensitivity::complianceSlope() const {
 M6 Sensitivity::momentSource(const V6& sigmaBar) const {
     // Eq. (41) differentiates a scalar at FIXED macroscopic stress.
     // One adjoint solve gives the source Y for every orientation.
+    // The convergence norm squares entries of a quadratic source. Keep
+    // fourth powers in range for extreme loads by solving at unit scale.
+    // Linearity in the source lets us restore both stress factors afterward.
+    require(sigmaBar.allFinite(), "Nonfinite macroscopic stress");
+    double scale=sigmaBar.cwiseAbs().maxCoeff();
+    if (scale>1.e70 || (scale>0 && scale<1.e-70)) {
+        V6 unit=sigmaBar/scale;
+        M6 Y=solve(unit*unit.transpose(),true);
+        Y*=scale;
+        Y*=scale;
+        if (!Y.allFinite())
+            throw std::overflow_error("Stress moment exceeds binary64 range");
+        return Y;
+    }
     return solve(sigmaBar*sigmaBar.transpose(),true);
 }
 

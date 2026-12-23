@@ -5,7 +5,7 @@ from tempfile import TemporaryDirectory
 
 import numpy as np
 from numpy.testing import assert_allclose
-from point import call, properties, random_grains, write_card
+from point import call, load_grains, properties, random_grains, write_card
 
 strain = np.array([.001, -.0002, -.0004, .0008, .0012, -.0006])
 axes = (2., 1., .5)
@@ -92,6 +92,42 @@ def check_frames():
     close(resp[5], np.tile(np.outer(resp[0],resp[0]),(4,1,1)))
 
 
+def check_overflow():
+    # Binary64 range probes only. These loads have no physical meaning.
+    weighted = load_grains(Path(__file__).resolve().parents[1]/"examples/weighted.csv")
+    axial = np.eye(6)[0]
+    for mode in (0,1,2):
+        card = properties(weighted, mode=mode)
+        ordinary = call(card, strain, 298.)
+        call(card, axial*1e308, 298., start=axial*1e308, incremental=True, cutback=True)
+        for advice in (1., .25):
+            call(card, axial*1e200, 298., cutback=True, pnewdt=advice)
+            if mode == 1:
+                # First the adjoint exceeds range, then just the second
+                # orientation's raw 11,11 moment exceeds range.
+                for x in (1e150, 7.9e148):
+                    call(card, axial*x, 298., cutback=True, pnewdt=advice)
+        if mode != 1:
+            large = call(card, axial*1e150, 298.)
+            unit = call(card, axial, 298.)
+            for i in (0,2,4):
+                if large[i] is not None:
+                    close(large[i]/1e150, unit[i])
+            close(large[1], unit[1])
+            close(large[3]/1e300, unit[3])
+        else:
+            # Finite moments whose squared convergence norm would overflow
+            # or underflow must still obey the quadratic scaling law.
+            ref = call(card, strain, 298.)[5]
+            for factor in (1e100, 1e-100):
+                scaled = call(card, strain*factor, 298.)[5]
+                close(scaled/factor/factor, ref)
+        for actual, expected in zip(call(card,strain,298.), ordinary):
+            np.testing.assert_array_equal(actual, expected)
+        call(card, axial*1e150, 999., expect_error=True, pnewdt=.25)
+    print("PASS full and reduced overflow, smaller advice, rollback and retry")
+
+
 def check_contract():
     reference = call(props, strain, 612.)
     for mode in (1,0,2):
@@ -141,6 +177,7 @@ def check_contract():
 
 if __name__ == "__main__":
     check_contract()
+    check_overflow()
     check_frames()
     for metal,T in [(1,612.),(2,850.),(3,180.)]:
         check_bounds(metal,T)

@@ -35,7 +35,12 @@ extern "C" void umat_(
             std::copy_n(J.data(),36,ddsdde);
             return;
         }
-        V6 endStrain=Eigen::Map<const V6>(stran)+Eigen::Map<const V6>(dstran);
+        const Eigen::Map<const V6> start(stran), increment(dstran);
+        V6 endStrain=start+increment;
+        if (!endStrain.allFinite()) {
+            require(start.allFinite() && increment.allFinite(), "Nonfinite strain input");
+            throw std::overflow_error("End strain exceeds binary64 range");
+        }
         Response out=update(props,*nprops,*nstatv,*temp+*dtemp,endStrain);
 
         // Commit only a completed response. STATEV is output, never history.

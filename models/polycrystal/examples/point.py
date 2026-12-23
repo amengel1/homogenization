@@ -99,8 +99,9 @@ def write_card(path, props):
 
 def call(props, strain, temperature, *, start=None, initial_K=None, nstate=None,
          ntens=6, expect_error=False, ndi=3, nshr=3, name_length=80,
-         jstep=(1, 1, 0, 0), kinc=1, dtime=1.0, cutback=False):
-    """A single call, using end strain in engineering notation and temperature in K."""
+         jstep=(1, 1, 0, 0), kinc=1, dtime=1.0, cutback=False, pnewdt=1.0,
+         incremental=False):
+    """Pass engineering end strain (or raw DSTRAN if incremental) and temperature in K."""
     library = os.environ.get("HCP_LIBRARY")
     if not library:
         raise ValueError("Set HCP_LIBRARY to the built shared object")
@@ -131,12 +132,12 @@ def call(props, strain, temperature, *, start=None, initial_K=None, nstate=None,
     if start is None:
         start = np.zeros(6)
     start = np.ascontiguousarray(start, dtype=float).reshape(6)
-    inc = np.ascontiguousarray(strain-start, dtype=float).reshape(6)
+    inc = np.ascontiguousarray(strain if incremental else strain-start, dtype=float).reshape(6)
     # Finite, distinct sentinels detect writes even to scalar output channels.
     outputs = [np.full(n, -9812.25-i) for i, n in enumerate((6, nstate, 36, 1, 1, 1, 1, 6, 6, 1))]
     saved = [a.copy() for a in outputs]
     stress, state, tangent, energy, spd, scd, rpl, dsdT, drplde, drpldt = outputs
-    step = ct.c_double(1)
+    step = ct.c_double(pnewdt)
     scratch = np.zeros(9)
     identity = np.eye(3)
     flags = (ct.c_int32*4)(*jstep)
@@ -148,11 +149,11 @@ def call(props, strain, temperature, *, start=None, initial_K=None, nstate=None,
          ptr(identity), ptr(identity), number(1), number(1), number(1), number(1),
          flags, number(kinc), name_length)
     if expect_error or cutback:
-        assert step.value == (0.5 if cutback else 0.)
+        assert step.value == (min(pnewdt, 0.5) if cutback else 0.)
         for x, old in zip(outputs, saved):
             np.testing.assert_array_equal(x, old)
         return
-    if step.value != 1:
+    if step.value != pnewdt or np.array_equal(tangent, saved[2]):
         raise ValueError("UMAT rejected this input. See stderr.")
     tangent = tangent.reshape((6, 6), order="F")
     if not kinc or jstep[3] or not dtime:
