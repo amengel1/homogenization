@@ -40,15 +40,16 @@ PETSc/MUMPS, Python assertions, single math threads, Linux GNU time,
 NumPy, SciPy and pandas. See the [matched-cell verification](../hcp1d/README.md)
 for the independent RVE checks. Neither user routine is loaded by the FE jobs.
 
-Start in the repository root. Set RUN to an empty dedicated external directory,
+Use Bash from the repository root. Set RUN to an empty external directory
 and RVE to the matching Nautilus source. Use the equivalent
 installed Python package path if necessary. If available, set HISTORY to
 an independently verified HCP1D run directory containing its selection and
 case records. These historical results are external. Without them leave
-HISTORY unset and report the historical comparison as unassessed. Follow host admission and lock
-rules for each invocation. HCP1D's worker checks memory and disk per solve.
+HISTORY unset and report the historical comparison as unassessed. Follow
+host admission and lock rules. HCP1D checks memory and disk per solve.
 
-~~~sh
+~~~bash
+set -eu
 export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
 export PYTHONDONTWRITEBYTECODE=1
 unset PYTHONOPTIMIZE
@@ -75,7 +76,7 @@ The anchor check compares both historical m = 4 matrices, matched T3 strain
 and covariance when supplied. Stop on any discrepancy. Never substitute
 fresh output for a missing historical case. Then run the remaining maps.
 
-~~~sh
+~~~bash
 for p in {1..10}; do
     python -B "$s/placement.py" "$RUN" 4 "$p" || exit 1
     if [ "$p" -le 2 ]; then
@@ -92,7 +93,7 @@ all seven direct jobs each. Preserve the individual receipts on interruption.
 
 ## Readback
 
-~~~sh
+~~~bash
 python -B "$h/witness.py" "$RUN" "$RUN/witness"
 python -B -c 'from host import atomic; from reference import response, population; from pathlib import Path; import sys; atomic(Path(sys.argv[1]), {str(r):response(population(),773,r,"T3") for r in (.2,1.)})' "$RUN/reference.json"
 python -B "$s/assess.py" "$RUN" --write
