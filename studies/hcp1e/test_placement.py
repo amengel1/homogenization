@@ -1,11 +1,15 @@
 """Mutation controls for the paired manifest and external study receipts."""
 from copy import deepcopy
+from pathlib import Path
+from tempfile import TemporaryDirectory
 import unittest
 
 import numpy as np
 
-from assess import complete, required, request, summaries, tables
+from assess import complete, physical_moments, required, request, summaries, tables
 from model import Cell, LOADS
+from moments import stats
+from readback import snapshot
 from placement import cells
 
 
@@ -32,6 +36,33 @@ class Placement(unittest.TestCase):
                 x["identity"] = "def"
             with self.assertRaises(ValueError):
                 request(x, cell, "periodic", "MIX", "abc")
+
+    def test_remapping_grain_fields_is_detected(self):
+        # Same prescribed strain, distinct crystal stresses, unchanged global mean.
+        e = LOADS["E33"]
+        crystals = np.array([np.eye(6)*k for k in (100000., 150000.)])
+        order = np.array([1, 0])
+        x = stats(crystals[order]@e, np.array([.5, .5]), np.arange(2), order, {})
+        x.update(strain=e, mean_strain=e, energy=.5*e@x["stress"], errors={})
+        snapshot(x, crystals, e, order)
+        with self.assertRaises(AssertionError):
+            snapshot(x, crystals, e, order[::-1])
+
+    def test_shuffled_witness(self):
+        # One stress row per grain and six basis responses per component.
+        C = np.arange(100000., 100064.)[:, None, None]*np.eye(6)
+        order = np.roll(np.arange(64), 1)
+        cases = {}
+        for load, strain in LOADS.items():
+            cases[load] = {"class": {"mean": C@strain, "cov": np.zeros_like(C)},
+                           "grain": {"mean": C[order]@strain, "cov": np.zeros_like(C)}}
+        with TemporaryDirectory() as tmp:
+            path = Path(tmp)/"sample.npz"
+            np.savez(path, mean=C[order].reshape(64, 36)*.001, cov=np.zeros((64, 36, 36)))
+            physical_moments(path, cases, C.mean(0))
+            cases["MIX"]["grain"] = cases["MIX"]["class"]
+            with self.assertRaises(AssertionError):
+                physical_moments(path, cases, C.mean(0))
 
     def test_missing_column_or_pair(self):
         names = required()

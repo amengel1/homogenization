@@ -61,11 +61,38 @@ def controls(root, crystals):
         for name, value in actual.items():
             near((z if name in ("within", "between") else x)[name], value)
         result[float(key)] = metrics(x)
+    assert set(result) == {.2, 1.} and len(result) == 2
     return result
+
+
+def physical_moments(path, cases, C):
+    # HCP1D cross-load witnesses follow physical grain order. Its original
+    # P00-only audit could index those rows by orientation. For permutations,
+    # use grain rows after snapshot has checked them against the class map.
+    grains = {name: {"class": x["grain"]} for name, x in cases.items()}
+    cross_moments(path, grains, C)
+
+
+def anchors(root):
+    """A fresh run can proceed without an independent historical baseline."""
+    directory = root/"history"
+    if not directory.exists():
+        print("Historical P00 comparison unassessed (no history directory)")
+        return
+    for r in (.2, 1.):
+        name = f"ti-773-r{r:g}-m4-p00.pair.json.gz"
+        current = read(root/"cases"/name)
+        historical = read(directory/name)
+        for bc in BC:
+            near(current[bc]["C"], historical[bc]["C"], 1e-6)
+            for k, tol in (("strain", 1e-12), ("cov", 1e-8)):
+                near(current[bc]["tensile"]["T3"][k], historical[bc]["tensile"]["T3"][k], tol)
+    print("Both historical P00 pairs checked")
 
 
 def replay(root):
     complete(p.name for p in (root/"cases").iterdir())
+    anchors(root)
     maps, crystals = inputs(root)
     reference = controls(root, crystals[773])
     witness = read(root/"witness/witness.json")
@@ -99,21 +126,22 @@ def replay(root):
             z = pair[bc]
             near(C, z["C"], 1e-6)
             stiffness(C, crystals[773])
-            assert 0 <= max(z["errors"].values()) <= 2e-9
+            assert set(z["errors"]) == {"symmetry", "mixed_strain", "mixed_stress",
+                                        "T1_target", "T2_target", "T3_target"}
+            assert all(0 <= v <= 2e-9 for v in z["errors"].values())
             near(C@DIRECT["MIX"], direct["MIX"]["stress"])
             files.add(tag+".npz")
-            cross_moments(root/"witness"/(tag+".npz"), direct | z["tensile"], C)
+            assert set(z["tensile"]) == set(TARGET)
+            for k, target in TARGET.items():
+                x = z["tensile"][k]
+                snapshot(x, crystals[773], np.linalg.solve(C, target), maps[p])
+                near(x["stress"], target)
+            physical_moments(root/"witness"/(tag+".npz"), direct | z["tensile"], C)
             x = z["tensile"]["T3"]
-            snapshot(x, crystals[773], np.linalg.solve(C, TARGET["T3"]), maps[p])
             if p == 0 and m == 2 and r == .2:
                 independent = oracle.solve(read(root/"selection.json"), bc)
                 near(C, independent["C"], 1e-6)
                 near(x["cov"], independent["covariance"], 1e-8)
-            if p == 0 and m == 4:
-                anchor = read(root/"history"/(key+".pair.json.gz"))[bc]
-                near(C, anchor["C"], 1e-6)
-                near(x["strain"], anchor["tensile"]["T3"]["strain"], 1e-12)
-                near(x["cov"], anchor["tensile"]["T3"]["cov"], 1e-8)
             a = metrics(x)
             rows.append([m, p, r, bc, *a, *(a-reference[r])])
             matrices.append([m, p, r, bc, *C.flat, *x["strain"], *x["stress"],
